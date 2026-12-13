@@ -64,6 +64,7 @@ dependencies:
     sdk: flutter
   dio: ^5.4.0
   shared_preferences: ^2.2.2
+  flutter_secure_storage: ^10.0.0
   permission_handler: ^11.3.0
   dartz: ^0.10.1
   flutter_local_notifications: 18.0.1

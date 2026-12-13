@@ -4,6 +4,7 @@ import '../state_management.dart';
 import '../templates/docs_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/file_writer.dart';
+import '../utils/pubspec_editor.dart';
 
 class DocsGenerator {
   DocsGenerator({
@@ -44,9 +45,9 @@ class DocsGenerator {
     }
 
     final content = pubspec.readAsStringSync();
-    final name = _extractYamlValue(content, 'name') ?? 'project';
-    final version = _extractYamlValue(content, 'version') ?? '0.0.0';
-    final description = _extractYamlValue(content, 'description') ?? '';
+    final name = PubspecEditor.readValue(content, 'name') ?? 'project';
+    final version = PubspecEditor.readValue(content, 'version') ?? '0.0.0';
+    final description = PubspecEditor.readValue(content, 'description') ?? '';
     final safeName = _sanitizeFilePart(name);
     final safeVersion = _sanitizeFilePart(version.split('+').first);
 
@@ -172,32 +173,24 @@ class DocsGenerator {
   List<String> _scanEndpoints(Directory base) {
     final endpoints = <String>[];
 
-    // Look for remote data sources
-    final sourcesPatterns = ['lib/core/network', 'lib/features/*/data/sources'];
+    final coreNetworkDir = Directory(_join(base.path, 'lib/core/network'));
+    if (coreNetworkDir.existsSync()) {
+      endpoints.addAll(_extractEndpointsFromDir(coreNetworkDir));
+    }
 
-    for (final pattern in sourcesPatterns) {
-      if (pattern.contains('*')) {
-        // Handle glob pattern for features
-        final featuresDir = Directory(_join(base.path, 'lib/features'));
-        if (featuresDir.existsSync()) {
-          for (final feature in featuresDir.listSync()) {
-            if (feature is Directory) {
-              final sourcesDir = Directory(_join(feature.path, 'data/sources'));
-              if (sourcesDir.existsSync()) {
-                endpoints.addAll(_extractEndpointsFromDir(sourcesDir));
-              }
-            }
+    final featuresDir = Directory(_join(base.path, 'lib/features'));
+    if (featuresDir.existsSync()) {
+      for (final feature in featuresDir.listSync().whereType<Directory>()) {
+        for (final subDirName in const ['data/sources', 'data/source']) {
+          final sourcesDir = Directory(_join(feature.path, subDirName));
+          if (sourcesDir.existsSync()) {
+            endpoints.addAll(_extractEndpointsFromDir(sourcesDir));
           }
-        }
-      } else {
-        final dir = Directory(_join(base.path, pattern));
-        if (dir.existsSync()) {
-          endpoints.addAll(_extractEndpointsFromDir(dir));
         }
       }
     }
 
-    return endpoints.toSet().toList(); // Remove duplicates
+    return endpoints.toSet().toList()..sort();
   }
 
   List<String> _extractEndpointsFromDir(Directory dir) {
@@ -238,7 +231,14 @@ class DocsGenerator {
     String generatedDate = '',
   }) {
     final filename = 'documentation/${safeName}_v$safeVersion.docx';
-    final docxContent = DocsTemplates.projectDocWord(
+    final outFile = File(_join(base.path, filename));
+    if (outFile.existsSync() && !force) {
+      ui.info('Skipped existing $filename (use --force to overwrite).');
+      _printDocSummary(features, dependencies, endpoints);
+      return;
+    }
+
+    final docxBytes = DocsTemplates.projectDocxBytes(
       projectName: name,
       version: version,
       stateLabel: state.label,
@@ -249,11 +249,12 @@ class DocsGenerator {
       generatedDate: generatedDate,
     );
 
-    // Write the Word XML content
-    writer.write(base, filename, docxContent);
+    outFile.parent.createSync(recursive: true);
+    outFile.writeAsBytesSync(docxBytes);
+    ui.itemCreated(filename);
     ui.success('Word document generated: $filename');
     ui.info('Document path: ${_join(base.path, filename)}');
-    ui.info('Open with Microsoft Word or compatible application.');
+    ui.info('Open with Microsoft Word, LibreOffice Writer, or Google Docs.');
     _printDocSummary(features, dependencies, endpoints);
   }
 
@@ -308,22 +309,6 @@ class DocsGenerator {
     ui.info('   • Testing Strategy');
     ui.info('   • Security Considerations');
     ui.info('   • Troubleshooting Guide');
-  }
-
-  String? _extractYamlValue(String content, String key) {
-    final regex = RegExp('^$key\\s*:\\s*(.+)\$', multiLine: true);
-    final match = regex.firstMatch(content);
-    if (match == null) return null;
-    var value = match.group(1)!.trim();
-    final commentIndex = value.indexOf('#');
-    if (commentIndex >= 0) {
-      value = value.substring(0, commentIndex).trim();
-    }
-    if ((value.startsWith("'") && value.endsWith("'")) ||
-        (value.startsWith('"') && value.endsWith('"'))) {
-      value = value.substring(1, value.length - 1);
-    }
-    return value.trim();
   }
 
   String _sanitizeFilePart(String value) {

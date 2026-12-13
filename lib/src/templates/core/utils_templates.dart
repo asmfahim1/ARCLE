@@ -56,6 +56,47 @@ class AppLogger {
     _log(LogLevel.network, message, tag: tag ?? 'NETWORK', data: data);
   }
 
+  static const Set<String> _sensitiveKeys = {
+    'password',
+    'token',
+    'access_token',
+    'refresh_token',
+    'authorization',
+    'secret',
+    'api_key',
+    'apikey',
+    'otp',
+    'pin',
+    'cvv',
+    'card_number',
+  };
+
+  static Object? _redact(Object? value) {
+    if (value == null) return null;
+    if (value is Map) {
+      return value.map((k, v) {
+        final keyStr = k.toString().toLowerCase();
+        if (_sensitiveKeys.contains(keyStr) ||
+            keyStr.contains('password') ||
+            keyStr.contains('token') ||
+            keyStr.contains('secret')) {
+          return MapEntry(k, '***REDACTED***');
+        }
+        return MapEntry(k, _redact(v));
+      });
+    }
+    if (value is List) {
+      return value.map(_redact).toList();
+    }
+    if (value is String) {
+      return value.replaceAll(
+        RegExp(r'Bearer\\s+[A-Za-z0-9._~+/-]+=*', caseSensitive: false),
+        'Bearer ***REDACTED***',
+      );
+    }
+    return value;
+  }
+
   /// Print the complete API exchange using only the fields useful for debugging.
   static void apiCall({
     String? method,
@@ -64,19 +105,21 @@ class AppLogger {
     Object? requestBody,
     Object? responseBody,
   }) {
-    if (!_enableLogging || !kDebugMode) return;
+    if (!kDebugMode || !_enableLogging) return;
     const color = '\\x1B[36m';
     const reset = '\\x1B[0m';
+    final safeRequest = _redact(requestBody);
+    final safeResponse = _redact(responseBody);
     final buffer = StringBuffer()
       ..writeln('========== API CALL ==========');
     if (method != null && method.isNotEmpty) {
-      buffer.writeln('\${color}** Method **\${reset} \${method.toUpperCase()}');
+      buffer.writeln('\$color** Method **\$reset \${method.toUpperCase()}');
     }
     buffer
-      ..writeln('\${color}** URL **\${reset} \$url')
-      ..writeln('\${color}** Endpoint **\${reset} \$endpoint')
-      ..writeln('\${color}** Request Body **\${reset} \$requestBody')
-      ..writeln('\${color}** Response Body **\${reset} \$responseBody')
+      ..writeln('\$color** URL **\$reset \$url')
+      ..writeln('\$color** Endpoint **\$reset \$endpoint')
+      ..writeln('\$color** Request Body **\$reset \$safeRequest')
+      ..writeln('\$color** Response Body **\$reset \$safeResponse')
       ..writeln('==============================');
     // ignore: avoid_print
     print(buffer.toString());
@@ -90,17 +133,18 @@ class AppLogger {
     StackTrace? stackTrace,
     Object? data,
   }) {
-    if (!_enableLogging) return;
+    if (!kDebugMode || !_enableLogging) return;
     
     final timestamp = DateTime.now().toIso8601String().substring(11, 23);
     final logTag = tag ?? _defaultTag;
     final prefix = '\${level.emoji} [\$timestamp] [\$logTag]';
+    final safeData = _redact(data);
     
     final buffer = StringBuffer();
     buffer.writeln('\$prefix \$message');
     
-    if (data != null) {
-      buffer.writeln('  \u2514\u2500 Data: \$data');
+    if (safeData != null) {
+      buffer.writeln('  \u2514\u2500 Data: \$safeData');
     }
     
     if (error != null) {
@@ -123,14 +167,12 @@ class AppLogger {
       stackTrace: stackTrace,
     );
     
-    // Also print to console in debug mode for visibility
-    if (kDebugMode) {
-      // ignore: avoid_print
-      print('\${level.color}\${buffer.toString()}\\x1B[0m');
-    }
+    // ignore: avoid_print
+    print('\${level.color}\${buffer.toString()}\\x1B[0m');
   }
 }
 
+/// Log level constants
 enum LogLevel {
   debug(500, '\ud83d\udcac', '\\x1B[37m'),   // White
   info(800, '\u2139\ufe0f', '\\x1B[34m'),    // Blue
@@ -329,33 +371,6 @@ import 'http_client.dart';
 /// ```
 sealed class AppFailure {
   const AppFailure(this.message);
-  final String message;
-  
-  /// Optional structured details (validation, etc.)
-  String get displayMessage => message.isNotEmpty ? message : 'Something went wrong';
-  
-  /// Pattern matching helper
-  T when<T>({
-    required T Function(String message) network,
-    required T Function(String message, int? statusCode) server,
-    required T Function(String message) timeout,
-    required T Function(String message) unauthorized,
-    required T Function(String message) notFound,
-    required T Function(String message) validation,
-    required T Function(String message) cache,
-    required T Function(String message, Object? error) unknown,
-  }) {
-    return switch (this) {
-      NetworkFailure f => network(f.message),
-      ServerFailure f => server(f.message, f.statusCode),
-      TimeoutFailure f => timeout(f.message),
-      UnauthorizedFailure f => unauthorized(f.message),
-      NotFoundFailure f => notFound(f.message),
-      ValidationFailure f => validation(f.message),
-      CacheFailure f => cache(f.message),
-      UnknownFailure f => unknown(f.message, f.error),
-    };
-  }
 
   /// Create failure from generic exception
   factory AppFailure.fromException(Object e, [StackTrace? stack]) {
@@ -401,6 +416,35 @@ sealed class AppFailure {
     }
     return ServerFailure(message, statusCode: statusCode);
   }
+
+  final String message;
+
+  /// Optional structured details (validation, etc.)
+  String get displayMessage => message.isNotEmpty ? message : 'Something went wrong';
+
+  /// Pattern matching helper
+  T when<T>({
+    required T Function(String message) network,
+    required T Function(String message, int? statusCode) server,
+    required T Function(String message) timeout,
+    required T Function(String message) unauthorized,
+    required T Function(String message) notFound,
+    required T Function(String message) validation,
+    required T Function(String message) cache,
+    required T Function(String message, Object? error) unknown,
+  }) {
+    return switch (this) {
+      NetworkFailure(:final message) => network(message),
+      ServerFailure(:final message, :final statusCode) =>
+        server(message, statusCode),
+      TimeoutFailure(:final message) => timeout(message),
+      UnauthorizedFailure(:final message) => unauthorized(message),
+      NotFoundFailure(:final message) => notFound(message),
+      ValidationFailure(:final message) => validation(message),
+      CacheFailure(:final message) => cache(message),
+      UnknownFailure(:final message, :final error) => unknown(message, error),
+    };
+  }
 $_commonFailureBody
 ''';
 
@@ -422,34 +466,7 @@ import 'package:dio/dio.dart';
 /// ```
 sealed class AppFailure {
   const AppFailure(this.message);
-  final String message;
-  
-  /// Optional structured details (validation, etc.)
-  String get displayMessage => message.isNotEmpty ? message : 'Something went wrong';
-  
-  /// Pattern matching helper
-  T when<T>({
-    required T Function(String message) network,
-    required T Function(String message, int? statusCode) server,
-    required T Function(String message) timeout,
-    required T Function(String message) unauthorized,
-    required T Function(String message) notFound,
-    required T Function(String message) validation,
-    required T Function(String message) cache,
-    required T Function(String message, Object? error) unknown,
-  }) {
-    return switch (this) {
-      NetworkFailure f => network(f.message),
-      ServerFailure f => server(f.message, f.statusCode),
-      TimeoutFailure f => timeout(f.message),
-      UnauthorizedFailure f => unauthorized(f.message),
-      NotFoundFailure f => notFound(f.message),
-      ValidationFailure f => validation(f.message),
-      CacheFailure f => cache(f.message),
-      UnknownFailure f => unknown(f.message, f.error),
-    };
-  }
-  
+
   /// Create appropriate failure from DioException
   factory AppFailure.fromDioException(DioException e) {
     switch (e.type) {
@@ -457,25 +474,25 @@ sealed class AppFailure {
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
         return const TimeoutFailure('Connection timed out. Please try again.');
-        
+
       case DioExceptionType.connectionError:
         return const NetworkFailure('No internet connection. Please check your network.');
-        
+
       case DioExceptionType.badResponse:
         final response = e.response;
         if (response != null) {
           return AppFailure.fromResponse(response);
         }
         return const ServerFailure('Server error occurred');
-        
+
       case DioExceptionType.cancel:
         return const UnknownFailure('Request was cancelled');
-        
+
       default:
         return UnknownFailure(e.message ?? 'An unexpected error occurred', e);
     }
   }
-  
+
   /// Create failure from generic exception
   factory AppFailure.fromException(Object e, [StackTrace? stack]) {
     if (e is DioException) {
@@ -492,7 +509,7 @@ sealed class AppFailure {
     }
     return UnknownFailure('An unexpected error occurred. Please try again.', e);
   }
-  
+
   /// Create failure from HTTP response (non-2xx).
   factory AppFailure.fromResponse(Response<dynamic> response) {
     final statusCode = response.statusCode;
@@ -519,6 +536,35 @@ sealed class AppFailure {
       );
     }
     return ServerFailure(message, statusCode: statusCode);
+  }
+
+  final String message;
+
+  /// Optional structured details (validation, etc.)
+  String get displayMessage => message.isNotEmpty ? message : 'Something went wrong';
+
+  /// Pattern matching helper
+  T when<T>({
+    required T Function(String message) network,
+    required T Function(String message, int? statusCode) server,
+    required T Function(String message) timeout,
+    required T Function(String message) unauthorized,
+    required T Function(String message) notFound,
+    required T Function(String message) validation,
+    required T Function(String message) cache,
+    required T Function(String message, Object? error) unknown,
+  }) {
+    return switch (this) {
+      NetworkFailure(:final message) => network(message),
+      ServerFailure(:final message, :final statusCode) =>
+        server(message, statusCode),
+      TimeoutFailure(:final message) => timeout(message),
+      UnauthorizedFailure(:final message) => unauthorized(message),
+      NotFoundFailure(:final message) => notFound(message),
+      ValidationFailure(:final message) => validation(message),
+      CacheFailure(:final message) => cache(message),
+      UnknownFailure(:final message, :final error) => unknown(message, error),
+    };
   }
 $_commonFailureBody
 ''';
@@ -690,6 +736,7 @@ class NetworkFailure extends AppFailure {
 /// Server returned an error response (5xx)
 class ServerFailure extends AppFailure {
   const ServerFailure(super.message, {this.statusCode});
+
   final int? statusCode;
 }
 
@@ -741,6 +788,7 @@ class CacheFailure extends AppFailure {
 /// Unknown or unhandled error
 class UnknownFailure extends AppFailure {
   const UnknownFailure([super.message = 'An unexpected error occurred', this.error]);
+
   final Object? error;
 }
 
@@ -1013,8 +1061,12 @@ class DateFormatter {
     if (difference.inMinutes < 60) return '\${difference.inMinutes}m ago';
     if (difference.inHours < 24) return '\${difference.inHours}h ago';
     if (difference.inDays < 7) return '\${difference.inDays}d ago';
-    if (difference.inDays < 30) return '\${(difference.inDays / 7).floor()}w ago';
-    if (difference.inDays < 365) return '\${(difference.inDays / 30).floor()}mo ago';
+    if (difference.inDays < 30) {
+      return '\${(difference.inDays / 7).floor()}w ago';
+    }
+    if (difference.inDays < 365) {
+      return '\${(difference.inDays / 30).floor()}mo ago';
+    }
     return '\${(difference.inDays / 365).floor()}y ago';
   }
 

@@ -1,3 +1,10 @@
+## 3.1.1
+
+### Fixed
+- **Generated Runtime & Riverpod 3 Compatibility**: Migrated Riverpod feature scaffolding from legacy `StateNotifier` to Riverpod 3 `Notifier` / `NotifierProvider`, moved `// arcle:feature_exports` above provider declarations in `providers.dart` to prevent `directive_after_declaration` errors, fixed `copyWith` nullable clearing, GetX `CommonButton` callbacks, BLoC `SettingsBody` ancestor provider lookup, `CommonDropdown` `initialValue`, and all analyzer lints across all `{bloc, getx, riverpod}` x `{dio, http}` combinations.
+- **Security & Networking Hardening**: Backed `SessionManager` tokens with `flutter_secure_storage`, implemented single-flight concurrency-safe token refresh (`QueuedInterceptorsWrapper` in `DioClient` and synchronized refresh future in `ApiHttpClient`), enforced `validateStatus < 400`, restricted `AppLogger` output strictly to `kDebugMode` with recursive sensitive-key/Bearer redaction, and removed token query-parameter leakage from remote datasource templates.
+- **CLI Commands & Build Behavior**: Fixed `arcle verify --full`, accurate per-check report statuses saved to `docs/verify_report.md`, and built-in feature (`demo`, `settings`) checks; fixed `arcle organize imports --check` exit code and YAML compound constraint quoting (`PubspecEditor`); made `arcle build apk|appbundle` non-mutating via `--build-name`/`--build-number`/`--dart-define=FLAVOR` (with opt-in `--persist-version`); exported valid binary OOXML ZIP `.docx` files in `arcle gen-doc --format word`; switched `build_runner` invocations to `--force-jit`; generated `test/flutter_test_config.dart` for offline Google Fonts widget testing.
+
 ## 3.1.0
 
 ### Core Utilities & Networking

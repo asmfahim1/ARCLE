@@ -1,10 +1,12 @@
 import 'dart:io';
 
 class ReportWriter {
+  static String filenameFor(String command) => '${command}_report.md';
+
   static void write(Directory project, String command, List<String> lines) {
     final docs = Directory(_join(project.path, 'docs'));
     docs.createSync(recursive: true);
-    final report = File(_join(docs.path, 'report.md'));
+    final report = File(_join(docs.path, filenameFor(command)));
     final buffer = StringBuffer()
       ..writeln('# ARCLE ${command.capitalize()} Report')
       ..writeln()

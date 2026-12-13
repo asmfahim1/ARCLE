@@ -11,7 +11,9 @@ import '../templates/scripts/scripts_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/console.dart';
+import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
+import '../utils/version.dart';
 
 class UpgradeCommand {
   UpgradeCommand(this.console);
@@ -27,6 +29,12 @@ class UpgradeCommand {
         abbr: 's',
         allowed: const ['bloc', 'getx', 'riverpod'],
         help: 'State management option (bloc, getx, riverpod)',
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        help: 'Prompt for missing values',
+        defaultsTo: true,
       )
       ..addFlag(
         'force',
@@ -57,7 +65,9 @@ class UpgradeCommand {
       state = config!.state;
       ui.info('Detected state from arcle.yaml: ${state.label}');
     } else {
-      state = StatePicker(console).resolve(null, interactive: true);
+      state = StatePicker(
+        console,
+      ).resolve(null, interactive: cmd['interactive'] as bool);
     }
 
     if (state == null) {
@@ -69,7 +79,7 @@ class UpgradeCommand {
         targetDir.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ??
         'my_app';
 
-    ui.section('⬆️  Upgrading ARCLE Project to v3.1.0');
+    ui.section('⬆️  Upgrading ARCLE Project to v$arcleVersion');
     ui.step('PROJECT ', projectName);
     ui.step('STATE   ', state.label);
     ui.step('PATH    ', targetDir.path);
@@ -90,7 +100,7 @@ class UpgradeCommand {
     _generateScripts(ui, targetDir, force: force);
 
     console.line('');
-    ui.success('✅ Upgrade to v3.1.0 complete!');
+    ui.success('✅ Upgrade to v$arcleVersion complete!');
     ui.info('Next steps:');
     ui.raw('  • Review .ai/settings.yaml and customize for your workflow');
     ui.raw('  • Run "arcle agent add claude" to add Claude Code support');
@@ -108,18 +118,10 @@ class UpgradeCommand {
     }
 
     final content = pubspecFile.readAsStringSync();
-    final patterns = [
-      RegExp(r'''sdk:\s*["']?>=?3\.\d+\.\d+\s*<?\s*\d+\.\d+\.\d+["']?'''),
-      RegExp(r'''sdk:\s*["']?\^3\.\d+\.\d+["']?'''),
-    ];
-
-    var updated = content;
-    for (final pattern in patterns) {
-      if (pattern.hasMatch(updated)) {
-        updated = updated.replaceAll(pattern, 'sdk: ">=3.10.0 <4.0.0"');
-        break;
-      }
-    }
+    final updated = PubspecEditor.updateSdkConstraint(
+      content,
+      '>=3.10.0 <4.0.0',
+    );
 
     if (updated == content) {
       ui.info(
@@ -158,16 +160,16 @@ class UpgradeCommand {
     final file = File(
       '${targetDir.path}${Platform.pathSeparator}lib'
       '${Platform.pathSeparator}core'
-      '${Platform.pathSeparator}utils'
+      '${Platform.pathSeparator}theme_manager'
       '${Platform.pathSeparator}dimensions.dart',
     );
     if (!file.existsSync() || force) {
       file.parent.createSync(recursive: true);
       file.writeAsStringSync(DimensionsTemplates.dimensions());
-      ui.itemUpdated('lib/core/utils/dimensions.dart');
+      ui.itemUpdated('lib/core/theme_manager/dimensions.dart');
     } else {
       ui.itemSkipped(
-        'lib/core/utils/dimensions.dart (use --force to overwrite)',
+        'lib/core/theme_manager/dimensions.dart (use --force to overwrite)',
       );
     }
   }
@@ -230,12 +232,12 @@ class UpgradeCommand {
       'Usage:',
       '  arcle upgrade [options]',
       '',
-      'Upgrades an existing ARCLE project to v3.1.0.',
+      'Upgrades an existing ARCLE project to v$arcleVersion.',
       '',
       'Actions performed:',
       '  • Updates pubspec.yaml SDK constraint to >=3.10.0 <4.0.0',
       '  • Refreshes analysis_options.yaml with stricter rules',
-      '  • Updates lib/core/utils/dimensions.dart to universal approach',
+      '  • Updates lib/core/theme_manager/dimensions.dart to universal approach',
       '  • Generates .ai/ directory with AI agent configuration',
       '  • Generates scripts/ with setup and doctor scripts',
       '',

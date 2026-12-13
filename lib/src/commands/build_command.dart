@@ -5,14 +5,18 @@ import 'package:io/io.dart';
 
 import '../ui/cli_ui.dart';
 import '../utils/console.dart';
+import '../utils/process_runner.dart';
+import '../utils/pubspec_editor.dart';
 
 class BuildCommand {
-  BuildCommand(this.console);
+  BuildCommand(this.console, {ProcessRunner? processRunner})
+    : _processRunner = processRunner ?? const SystemProcessRunner();
 
   final Console console;
+  final ProcessRunner _processRunner;
 
-  static ArgParser parser() {
-    final apkParser = ArgParser()
+  static ArgParser _targetParser() {
+    return ArgParser()
       ..addFlag(
         'release',
         abbr: 'r',
@@ -32,11 +36,21 @@ class BuildCommand {
       )
       ..addOption(
         'version-name',
-        help: 'Override Flutter build-name / Android versionName',
+        help: 'Override Flutter --build-name / Android versionName',
       )
       ..addOption(
         'version-code',
-        help: 'Override Flutter build-number / Android versionCode',
+        help: 'Override Flutter --build-number / Android versionCode',
+      )
+      ..addFlag(
+        'persist-version',
+        help: 'Persist overridden version into pubspec.yaml',
+        negatable: false,
+      )
+      ..addFlag(
+        'prompt-version',
+        help: 'Prompt to customize version interactively',
+        negatable: false,
       )
       ..addOption(
         'path',
@@ -50,10 +64,13 @@ class BuildCommand {
         help: 'Prompt for any missing values',
         defaultsTo: true,
       );
+  }
 
+  static ArgParser parser() {
     return ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
-      ..addCommand('apk', apkParser);
+      ..addCommand('apk', _targetParser())
+      ..addCommand('appbundle', _targetParser());
   }
 
   Future<int> run(ArgResults cmd) async {
@@ -63,20 +80,22 @@ class BuildCommand {
       return ExitCode.success.code;
     }
 
-    // Check if 'apk' subcommand is used
-    if (cmd.command == null || cmd.command!.name != 'apk') {
+    final target = cmd.command?.name;
+    if (target != 'apk' && target != 'appbundle') {
       ui.error('Missing build target.');
-      ui.info('Usage: arcle build apk [--release | --debug]');
+      ui.info('Usage: arcle build <apk|appbundle> [--release | --debug]');
       return ExitCode.usage.code;
     }
 
-    final apkCmd = cmd.command!;
-    final interactive = apkCmd['interactive'] as bool;
-    final isRelease = apkCmd['release'] as bool;
-    final isDebug = apkCmd['debug'] as bool;
-    final env = apkCmd['env'] as String?;
-    final versionName = (apkCmd['version-name'] as String?)?.trim();
-    final versionCode = (apkCmd['version-code'] as String?)?.trim();
+    final buildCmd = cmd.command!;
+    final interactive = buildCmd['interactive'] as bool;
+    final isRelease = buildCmd['release'] as bool;
+    final isDebug = buildCmd['debug'] as bool;
+    final env = buildCmd['env'] as String?;
+    final versionName = (buildCmd['version-name'] as String?)?.trim();
+    final versionCode = (buildCmd['version-code'] as String?)?.trim();
+    final persistVersion = buildCmd['persist-version'] as bool;
+    final promptVersion = buildCmd['prompt-version'] as bool;
 
     List<String> modes;
     if (isRelease && isDebug) {
@@ -97,7 +116,7 @@ class BuildCommand {
       modes = promptedModes;
     }
 
-    final targetDir = Directory(apkCmd['path'] as String);
+    final targetDir = Directory(buildCmd['path'] as String);
     if (versionCode != null &&
         versionCode.isNotEmpty &&
         int.tryParse(versionCode) == null) {
@@ -106,9 +125,12 @@ class BuildCommand {
     }
     var selectedVersionName = versionName;
     var selectedVersionCode = versionCode;
-    if (selectedVersionName == null &&
+    final shouldPromptVersion =
+        selectedVersionName == null &&
         selectedVersionCode == null &&
-        interactive) {
+        interactive &&
+        (promptVersion || (!isRelease && !isDebug));
+    if (shouldPromptVersion) {
       final version = _promptVersion(ui, targetDir);
       if (version == null) {
         ui.error('No version selected.');
@@ -117,8 +139,9 @@ class BuildCommand {
       selectedVersionName = version.$1;
       selectedVersionCode = version.$2;
     }
-    if ((selectedVersionName != null && selectedVersionName.isNotEmpty) ||
-        (selectedVersionCode != null && selectedVersionCode.isNotEmpty)) {
+    if (persistVersion &&
+        ((selectedVersionName != null && selectedVersionName.isNotEmpty) ||
+            (selectedVersionCode != null && selectedVersionCode.isNotEmpty))) {
       final updated = _updatePubspecVersion(
         targetDir,
         ui,
@@ -132,37 +155,31 @@ class BuildCommand {
 
     final envFile = File(_join(targetDir.path, '.env'));
     final envExampleFile = File(_join(targetDir.path, '.env.example'));
-    if (!envFile.existsSync()) {
-      if (envExampleFile.existsSync()) {
-        if (interactive) {
-          ui.warn('No .env file found in project root.');
-          final answer = console
-              .prompt('  Create .env from .env.example? (y/n) [y]: ')
-              ?.trim()
-              .toLowerCase();
-          if (answer == null ||
-              answer.isEmpty ||
-              answer == 'y' ||
-              answer == 'yes') {
-            envExampleFile.copySync(envFile.path);
-            ui.success('Created .env from .env.example');
-          } else {
-            ui.warn(
-              'Proceeding without .env file; default values will be used.',
-            );
-          }
+    if (!envFile.existsSync() && envExampleFile.existsSync()) {
+      if (interactive) {
+        ui.warn('No .env file found in project root.');
+        final answer = console
+            .prompt('  Create .env from .env.example? (y/n) [y]: ')
+            ?.trim()
+            .toLowerCase();
+        if (answer == null ||
+            answer.isEmpty ||
+            answer == 'y' ||
+            answer == 'yes') {
+          envExampleFile.copySync(envFile.path);
+          ui.success('Created .env from .env.example');
         } else {
-          ui.warn('No .env file found. Proceeding with default values.');
+          ui.warn('Proceeding without .env file; default values will be used.');
         }
+      } else {
+        ui.warn('No .env file found. Proceeding with default values.');
       }
     }
 
     for (final mode in modes) {
       final buildEnv = env ?? (mode == 'release' ? 'prod' : 'stag');
-      if (!_updatePersistentEnv(targetDir, ui, buildEnv)) {
-        return ExitCode.software.code;
-      }
-      ui.section('Building APK');
+      ui.section(target == 'appbundle' ? 'Building AppBundle' : 'Building APK');
+      ui.step('TARGET  ', target!);
       ui.step('MODE    ', mode == 'release' ? 'Release' : 'Debug');
       ui.step('PROJECT ', targetDir.path);
       ui.step('ENV     ', buildEnv);
@@ -172,15 +189,22 @@ class BuildCommand {
       if (selectedVersionCode != null && selectedVersionCode.isNotEmpty) {
         ui.step('VERCODE ', selectedVersionCode);
       }
-      ui.info('ARCLE is building APK in $mode mode...');
+      ui.info('ARCLE is building $target in $mode mode...');
       ui.info('This may take a few minutes...');
 
-      final args = ['build', 'apk', '--$mode'];
+      final args = ['build', target, '--$mode'];
       if (envFile.existsSync()) {
         args.add('--dart-define-from-file=.env');
         ui.step('DEFINES ', 'Injected --dart-define-from-file=.env');
       }
+      // Explicit FLAVOR define after --dart-define-from-file ensures CLI --env wins.
       args.add('--dart-define=FLAVOR=$buildEnv');
+      if (selectedVersionName != null && selectedVersionName.isNotEmpty) {
+        args.add('--build-name=$selectedVersionName');
+      }
+      if (selectedVersionCode != null && selectedVersionCode.isNotEmpty) {
+        args.add('--build-number=$selectedVersionCode');
+      }
       if (mode == 'release') {
         final symbolPath = _join('build', 'app/outputs/symbols');
         args.addAll(['--obfuscate', '--split-debug-info=$symbolPath']);
@@ -189,7 +213,7 @@ class BuildCommand {
           'Dart obfuscation enabled (--obfuscate --split-debug-info)',
         );
       }
-      final result = await Process.run(
+      final result = await _processRunner.run(
         'flutter',
         args,
         workingDirectory: targetDir.path,
@@ -205,8 +229,16 @@ class BuildCommand {
         ui.error('Build failed. Check the output above for errors.');
         return result.exitCode;
       }
-      ui.success('APK built successfully!');
-      _renameApk(targetDir, mode, ui, env: buildEnv);
+      ui.success('${target.toUpperCase()} built successfully!');
+      if (target == 'apk') {
+        _renameApk(
+          targetDir,
+          mode,
+          ui,
+          env: buildEnv,
+          versionName: selectedVersionName,
+        );
+      }
     }
     return ExitCode.success.code;
   }
@@ -272,7 +304,13 @@ class BuildCommand {
     return null;
   }
 
-  void _renameApk(Directory targetDir, String mode, CliUi ui, {String? env}) {
+  void _renameApk(
+    Directory targetDir,
+    String mode,
+    CliUi ui, {
+    String? env,
+    String? versionName,
+  }) {
     final apkFile = _findApkFile(targetDir, mode);
     if (apkFile == null) {
       ui.warn('APK not found at expected output locations; skipping rename.');
@@ -286,8 +324,10 @@ class BuildCommand {
     }
 
     final content = pubspec.readAsStringSync();
-    final name = _extractYamlValue(content, 'name');
-    final version = _extractYamlValue(content, 'version');
+    final name = PubspecEditor.readValue(content, 'name');
+    final version = (versionName != null && versionName.isNotEmpty)
+        ? versionName
+        : PubspecEditor.readValue(content, 'version');
     if (name == null || version == null) {
       ui.warn(
         'Could not read name/version from pubspec.yaml; skipping rename.',
@@ -342,13 +382,7 @@ class BuildCommand {
         ? nextName
         : '$nextName+$nextCode';
 
-    final pattern = RegExp(r'^version\s*:\s*.+$', multiLine: true);
-    if (!pattern.hasMatch(content)) {
-      ui.error('pubspec.yaml has no version field to update.');
-      return false;
-    }
-
-    final updated = content.replaceFirst(pattern, 'version: $nextVersion');
+    final updated = PubspecEditor.replaceVersion(content, nextVersion);
     if (updated == content) {
       ui.step('VERSION ', 'pubspec.yaml already set to $nextVersion');
       return true;
@@ -356,40 +390,6 @@ class BuildCommand {
 
     pubspec.writeAsStringSync(updated);
     ui.step('VERSION ', 'pubspec.yaml -> $nextVersion');
-    return true;
-  }
-
-  bool _updatePersistentEnv(Directory targetDir, CliUi ui, String env) {
-    final envFactory = File(
-      _join(targetDir.path, 'lib/core/env/env_factory.dart'),
-    );
-    if (!envFactory.existsSync()) {
-      ui.error(
-        'lib/core/env/env_factory.dart not found; cannot persist environment.',
-      );
-      return false;
-    }
-
-    final content = envFactory.readAsStringSync();
-    final defaultValuePattern = RegExp(r"defaultValue:\s*'(prod|stag|local)'");
-    if (!defaultValuePattern.hasMatch(content)) {
-      ui.error(
-        'Could not find FLAVOR defaultValue in lib/core/env/env_factory.dart.',
-      );
-      return false;
-    }
-
-    final updated = content.replaceFirst(
-      defaultValuePattern,
-      "defaultValue: '$env'",
-    );
-    if (updated == content) {
-      ui.step('ENVFILE ', 'env_factory.dart already defaults to $env');
-      return true;
-    }
-
-    envFactory.writeAsStringSync(updated);
-    ui.step('ENVFILE ', 'env_factory.dart -> default $env');
     return true;
   }
 
@@ -406,19 +406,7 @@ class BuildCommand {
   }
 
   String? _extractYamlValue(String content, String key) {
-    final regex = RegExp('^$key\\s*:\\s*(.+)\$', multiLine: true);
-    final match = regex.firstMatch(content);
-    if (match == null) return null;
-    var value = match.group(1)!.trim();
-    final commentIndex = value.indexOf('#');
-    if (commentIndex >= 0) {
-      value = value.substring(0, commentIndex).trim();
-    }
-    if ((value.startsWith("'") && value.endsWith("'")) ||
-        (value.startsWith('"') && value.endsWith('"'))) {
-      value = value.substring(1, value.length - 1);
-    }
-    return value.trim();
+    return PubspecEditor.readValue(content, key);
   }
 
   String _sanitizeFilePart(String value) {
@@ -435,24 +423,21 @@ class BuildCommand {
     return [
       'Usage:',
       '  arcle build apk [options]',
+      '  arcle build appbundle [options]',
       '',
       'Options:',
-      '  -r, --release    Build in release mode (auto-obfuscates and strips symbols)',
-      '  -d, --debug      Build in debug mode',
-      '      --env        Build environment: prod, stag, or local',
-      '      --version-name  Override Android versionName',
-      '      --version-code  Override Android versionCode',
-      '  -p, --path       Directory of a Flutter project',
-      '  -i, --interactive  Prompt for any missing values (default: true)',
+      parser().commands['apk']!.usage,
       '',
       'Security Notes:',
       '  Release builds automatically inject .env (--dart-define-from-file),',
-      '  enable native Dart code obfuscation (--obfuscate), and strip symbols.',
+      '  pass --dart-define=FLAVOR=..., enable native Dart obfuscation (--obfuscate),',
+      '  and strip debug symbols (--split-debug-info). Tracked files are not mutated',
+      '  unless --persist-version is passed.',
       '',
       'Examples:',
       '  arcle build apk              # Interactive mode and version selection',
       '  arcle build apk --release    # Build secure release APK with obfuscation',
-      '  arcle build apk --debug      # Build debug APK',
+      '  arcle build appbundle --release --env prod',
       '  arcle build apk --release --env prod --version-name 1.2.0 --version-code 12',
     ].join('\n');
   }

@@ -5,12 +5,15 @@ import 'package:io/io.dart';
 
 import '../ui/cli_ui.dart';
 import '../utils/console.dart';
+import '../utils/process_runner.dart';
 import '../utils/report_writer.dart';
 
 class ReviewCommand {
-  ReviewCommand(this.console);
+  ReviewCommand(this.console, {ProcessRunner? processRunner})
+    : _processRunner = processRunner ?? const SystemProcessRunner();
 
   final Console console;
+  final ProcessRunner _processRunner;
 
   static ArgParser parser() {
     return ArgParser()
@@ -108,7 +111,7 @@ class ReviewCommand {
 
     // ── missing-tests scan ───────────────────────────────────────────────────
     if (cmd['skip-missing-tests'] != true) {
-      final w = _runMissingTestsScan(ui, targetDir, staged: staged);
+      final w = await _runMissingTestsScan(ui, targetDir, staged: staged);
       warnings += w;
       if (w == 0) passed++;
       report.add('Missing-tests scan: ${w == 0 ? 'passed' : '$w warning(s)'}');
@@ -131,8 +134,8 @@ class ReviewCommand {
 
     // ── AI review ────────────────────────────────────────────────────────────
     if (cmd['skip-ai'] != true) {
-      await _runAiReview(ui, targetDir, staged: staged);
-      report.add('AI review: executed when an agent was configured');
+      final aiStatus = await _runAiReview(ui, targetDir, staged: staged);
+      report.add('AI review: $aiStatus');
     }
 
     // ── summary ──────────────────────────────────────────────────────────────
@@ -160,7 +163,7 @@ class ReviewCommand {
       ...report,
       'Summary: ${parts.join(', ')}',
     ]);
-    ui.success('Report saved to docs/report.md');
+    ui.success('Report saved to docs/${ReportWriter.filenameFor('review')}');
     return ExitCode.success.code;
   }
 
@@ -173,7 +176,7 @@ class ReviewCommand {
   ) async {
     ui.step(label, '$executable ${args.join(' ')}');
     try {
-      final result = await Process.run(
+      final result = await _processRunner.run(
         executable,
         args,
         workingDirectory: dir.path,
@@ -195,13 +198,17 @@ class ReviewCommand {
     }
   }
 
-  int _runMissingTestsScan(CliUi ui, Directory dir, {required bool staged}) {
+  Future<int> _runMissingTestsScan(
+    CliUi ui,
+    Directory dir, {
+    required bool staged,
+  }) async {
     ui.step(
       'TESTS   ',
       'Scanning changed files for missing test counterparts...',
     );
 
-    final changedFiles = _getChangedDartFiles(dir, staged: staged);
+    final changedFiles = await _getChangedDartFiles(dir, staged: staged);
     if (changedFiles == null) {
       ui.warn('Not a git repository or git not available — skipping scan.');
       return 0;
@@ -235,24 +242,54 @@ class ReviewCommand {
     return missing.length;
   }
 
-  List<String>? _getChangedDartFiles(Directory dir, {required bool staged}) {
+  Future<List<String>?> _getChangedDartFiles(
+    Directory dir, {
+    required bool staged,
+  }) async {
     try {
-      final args = staged
-          ? ['diff', '--staged', '--name-only']
-          : ['diff', 'HEAD', '--name-only'];
-      final result = Process.runSync(
+      if (staged) {
+        final result = await _processRunner.run(
+          'git',
+          const ['diff', '--staged', '--name-only'],
+          workingDirectory: dir.path,
+          runInShell: true,
+        );
+        if (result.exitCode != 0) return null;
+        return result.stdout
+            .toString()
+            .split('\n')
+            .map((l) => l.trim())
+            .where((l) => l.startsWith('lib/') && l.endsWith('.dart'))
+            .toList();
+      }
+
+      final trackedResult = await _processRunner.run(
         'git',
-        args,
+        const ['diff', 'HEAD', '--name-only'],
         workingDirectory: dir.path,
         runInShell: true,
       );
-      if (result.exitCode != 0) return null;
-      return result.stdout
-          .toString()
-          .split('\n')
-          .map((l) => l.trim())
-          .where((l) => l.startsWith('lib/') && l.endsWith('.dart'))
-          .toList();
+      if (trackedResult.exitCode != 0) return null;
+
+      final untrackedResult = await _processRunner.run(
+        'git',
+        const ['ls-files', '--others', '--exclude-standard', 'lib/'],
+        workingDirectory: dir.path,
+        runInShell: true,
+      );
+
+      final files = <String>{};
+      for (final raw in [
+        ...trackedResult.stdout.toString().split('\n'),
+        if (untrackedResult.exitCode == 0)
+          ...untrackedResult.stdout.toString().split('\n'),
+      ]) {
+        final path = raw.trim().replaceAll('\\', '/');
+        if (path.startsWith('lib/') && path.endsWith('.dart')) {
+          files.add(path);
+        }
+      }
+      return files.toList()..sort();
     } catch (_) {
       return null;
     }
@@ -287,7 +324,7 @@ class ReviewCommand {
     } catch (_) {}
   }
 
-  Future<void> _runAiReview(
+  Future<String> _runAiReview(
     CliUi ui,
     Directory dir, {
     required bool staged,
@@ -297,13 +334,13 @@ class ReviewCommand {
     final agent = _detectAgent(dir);
     if (agent == null) {
       ui.warn('No AI agent configured. Run arcle configure-ai first.');
-      return;
+      return 'skipped (no agent configured)';
     }
 
-    final diff = _getDiff(dir, staged: staged);
+    final diff = await _getDiff(dir, staged: staged);
     if (diff == null || diff.trim().isEmpty) {
       ui.warn('No diff found — nothing to review.');
-      return;
+      return 'skipped (no diff)';
     }
 
     const prompt =
@@ -313,12 +350,19 @@ class ReviewCommand {
         'inconsistencies, and test coverage gaps. Be concise and actionable.'
         '\n\nDiff:\n\n';
 
+    final args = switch (agent) {
+      'codex' => const ['exec', '-'],
+      'gemini' => const ['-p', 'Review the diff provided via stdin.'],
+      _ => const ['-p', 'Review the diff provided via stdin.'],
+    };
+
     try {
-      final result = await Process.run(
+      final result = await _processRunner.runWithStdin(
         agent,
-        ['-p', '$prompt$diff'],
+        args,
+        stdinInput: '$prompt$diff',
         workingDirectory: dir.path,
-        runInShell: true,
+        runInShell: Platform.isWindows,
       );
       if (result.exitCode == 0) {
         final output = result.stdout.toString().trim();
@@ -332,20 +376,36 @@ class ReviewCommand {
           }
           console.line('');
         }
+        return 'passed ($agent)';
       } else {
         ui.warn(
           '$agent returned non-zero exit — check that it is installed and authenticated.',
         );
+        return 'failed ($agent exit ${result.exitCode})';
       }
     } catch (_) {
       ui.warn(
         'Could not run $agent — make sure it is installed and on your PATH.',
       );
+      return 'skipped ($agent unavailable)';
     }
   }
 
   String? _detectAgent(Directory dir) {
-    final candidates = {
+    final settingsFile = File(
+      '${dir.path}${Platform.pathSeparator}.ai${Platform.pathSeparator}settings.yaml',
+    );
+    if (settingsFile.existsSync()) {
+      final match = RegExp(
+        r'^\s*active_agent\s*:\s*(claude|codex|gemini)\b',
+        multiLine: true,
+      ).firstMatch(settingsFile.readAsStringSync());
+      if (match != null) {
+        return match.group(1);
+      }
+    }
+
+    const candidates = {
       '.claude': 'claude',
       '.codex': 'codex',
       '.gemini': 'gemini',
@@ -359,10 +419,10 @@ class ReviewCommand {
     return null;
   }
 
-  String? _getDiff(Directory dir, {required bool staged}) {
+  Future<String?> _getDiff(Directory dir, {required bool staged}) async {
     try {
-      final args = staged ? ['diff', '--staged'] : ['diff', 'HEAD'];
-      final result = Process.runSync(
+      final args = staged ? const ['diff', '--staged'] : const ['diff', 'HEAD'];
+      final result = await _processRunner.run(
         'git',
         args,
         workingDirectory: dir.path,

@@ -4,23 +4,38 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 class Dimensions {
-  static double get _screenHeight =>
-      ui.PlatformDispatcher.instance.views.first.physicalSize.height /
-      ui.PlatformDispatcher.instance.views.first.devicePixelRatio;
-  static double get _screenWidth =>
-      ui.PlatformDispatcher.instance.views.first.physicalSize.width /
-      ui.PlatformDispatcher.instance.views.first.devicePixelRatio;
+  static ui.FlutterView? get _firstView {
+    final views = ui.PlatformDispatcher.instance.views;
+    return views.isEmpty ? null : views.first;
+  }
+
+  static double get _screenHeight {
+    final view = _firstView;
+    if (view == null) return _mockupHeight;
+    final dpr = view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0;
+    return view.physicalSize.height / dpr;
+  }
+
+  static double get _screenWidth {
+    final view = _firstView;
+    if (view == null) return _mockupWidth;
+    final dpr = view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0;
+    return view.physicalSize.width / dpr;
+  }
 
   // Base design size from Figma (iPhone SE or similar mobile design)
   static const double _mockupHeight = 884.0;
   static const double _mockupWidth = 390.0;
 
-  // Scale factors for responsive design
-  static double get _heightRatio => _screenHeight / _mockupHeight;
-  static double get _widthRatio => _screenWidth / _mockupWidth;
+  // Clamped scale factors to prevent extreme distortion on tablets/foldables.
+  static double get _heightRatio =>
+      (_screenHeight / _mockupHeight).clamp(0.75, 1.4);
+  static double get _widthRatio =>
+      (_screenWidth / _mockupWidth).clamp(0.75, 1.4);
 
   // Font scaling
-  static double get _fontRatio => (_widthRatio + _heightRatio) / 2;
+  static double get _fontRatio =>
+      ((_widthRatio + _heightRatio) / 2).clamp(0.85, 1.3);
 
   /// Use for vertical values like height, vertical padding/margin
   static double height(double value) => value * _heightRatio;

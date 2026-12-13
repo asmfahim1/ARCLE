@@ -17,7 +17,7 @@ class AppDialogs {
     final context = AppRoutes.navigatorKey.currentContext;
     if (context == null) return;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const Center(child: CircularProgressIndicator()),
@@ -40,7 +40,7 @@ class AppDialogs {
     final context = AppRoutes.navigatorKey.currentContext;
     if (context == null) return;
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: Text(title),
@@ -69,7 +69,7 @@ class AppDialogs {
     final context = AppRoutes.navigatorKey.currentContext;
     if (context == null) return;
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: Text(title),
@@ -142,7 +142,7 @@ import 'package:flutter/material.dart';
 
 class AppDialogs {
   static void showLoader() {
-    Get.dialog(
+    Get.dialog<void>(
       const Center(child: CircularProgressIndicator()),
       barrierDismissible: false,
     );
@@ -150,7 +150,7 @@ class AppDialogs {
 
   static void hideLoader() {
     if (Get.isDialogOpen == true) {
-      Get.back();
+      Get.back<void>();
     }
   }
 
@@ -160,14 +160,14 @@ class AppDialogs {
     String title = 'Error',
     VoidCallback? onDismiss,
   }) async {
-    await Get.dialog(
+    await Get.dialog<void>(
       AlertDialog(
         title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () {
-              Get.back();
+              Get.back<void>();
               onDismiss?.call();
             },
             child: const Text('OK'),
@@ -185,18 +185,18 @@ class AppDialogs {
     String retryText = 'Retry',
     String cancelText = 'Cancel',
   }) async {
-    await Get.dialog(
+    await Get.dialog<void>(
       AlertDialog(
         title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
-            onPressed: () => Get.back(),
+            onPressed: () => Get.back<void>(),
             child: Text(cancelText),
           ),
           FilledButton(
             onPressed: () {
-              Get.back();
+              Get.back<void>();
               onRetry();
             },
             child: Text(retryText),

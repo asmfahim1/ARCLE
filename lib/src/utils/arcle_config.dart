@@ -29,8 +29,12 @@ class ArcleConfig {
     if (!file.existsSync()) return null;
     final data = _parseKeyValues(file.readAsStringSync());
     final state = StateManagement.fromInput(data['state'] ?? '');
-    final createdAt = DateTime.tryParse(data['created_at'] ?? '');
-    if (state == null || createdAt == null) return null;
+    if (state == null) return null;
+    final rawCreatedAt = data['created_at'] ?? '';
+    final createdAt = rawCreatedAt.isEmpty
+        ? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)
+        : DateTime.tryParse(rawCreatedAt);
+    if (createdAt == null) return null;
     final network =
         NetworkClient.fromId(data['network']) ?? NetworkClient.defaultClient;
     return ArcleConfig(state: state, createdAt: createdAt, network: network);

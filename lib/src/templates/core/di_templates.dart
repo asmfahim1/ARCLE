@@ -28,14 +28,14 @@ Future<void> setupDependencies() async {
 import 'package:get/get.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../env/env.dart';
 import '../network/api_service.dart';
 $clientImport
-import '../env/env.dart';
-  import '../services/notification_service.dart';
-  import '../services/permission_service.dart';
-  import '../services/pref_manager.dart';
-  import '../services/session_manager.dart';
-  import '../../features/settings/presentation/app_settings_controller.dart';
+import '../services/notification_service.dart';
+import '../services/permission_service.dart';
+import '../services/pref_manager.dart';
+import '../services/session_manager.dart';
+import '../../features/settings/presentation/app_settings_controller.dart';
 
 class AppDi {
   Future<void> register(Env env) async {
@@ -65,26 +65,26 @@ class AppDi {
     await notifications.init();
     Get.put(notifications, permanent: true);
 
-      // App-wide settings controller (theme/locale) used by App widget.
-      Get.put(AppSettingsController(), permanent: true);
-      await Get.find<AppSettingsController>().loadFromPrefs();
-    }
+    // App-wide settings controller (theme/locale) used by App widget.
+    Get.put(AppSettingsController(), permanent: true);
+    await Get.find<AppSettingsController>().loadFromPrefs();
   }
-  ''';
+}
+''';
       case StateManagement.riverpod:
         return '''
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../env/env.dart';
 import '../network/api_service.dart';
 $clientImport
-import '../env/env.dart';
-  import '../services/notification_service.dart';
-  import '../services/permission_service.dart';
-  import '../services/session_manager.dart';
-  import '../services/pref_manager.dart';
-  import '../../features/settings/presentation/app_settings_provider.dart';
-  import 'providers.dart';
+import '../services/notification_service.dart';
+import '../services/permission_service.dart';
+import '../services/pref_manager.dart';
+import '../services/session_manager.dart';
+import '../../features/settings/presentation/app_settings_provider.dart';
+import 'providers.dart';
 
 class AppDi {
   Future<ProviderContainer> register(Env env) async {
@@ -93,26 +93,26 @@ class AppDi {
     $clientCreate
     final apiService = ApiService(apiClient);
     final permissionService = PermissionService();
-      final notifications =
-          NotificationService(FlutterLocalNotificationsPlugin());
-      await notifications.init();
+    final notifications =
+        NotificationService(FlutterLocalNotificationsPlugin());
+    await notifications.init();
 
-      final container = ProviderContainer(
-        overrides: [
-          envProvider.overrideWithValue(env),
-          prefManagerProvider.overrideWithValue(prefManager),
-          sessionManagerProvider.overrideWithValue(sessionManager),
-          apiServiceProvider.overrideWithValue(apiService),
-          permissionServiceProvider.overrideWithValue(permissionService),
-          notificationServiceProvider.overrideWithValue(notifications),
-        ],
-      );
-  
-      await container.read(appSettingsProvider.notifier).loadFromPrefs();
-      return container;
-    }
+    final container = ProviderContainer(
+      overrides: [
+        envProvider.overrideWithValue(env),
+        prefManagerProvider.overrideWithValue(prefManager),
+        sessionManagerProvider.overrideWithValue(sessionManager),
+        apiServiceProvider.overrideWithValue(apiService),
+        permissionServiceProvider.overrideWithValue(permissionService),
+        notificationServiceProvider.overrideWithValue(notifications),
+      ],
+    );
+
+    await container.read(appSettingsProvider.notifier).loadFromPrefs();
+    return container;
   }
-  ''';
+}
+''';
     }
   }
 
@@ -126,6 +126,8 @@ import '../services/permission_service.dart';
 import '../services/pref_manager.dart';
 import '../services/session_manager.dart';
 // arcle:feature_imports
+
+// arcle:feature_exports
 
 // ============================================================================
 // Core Providers - Overridden in AppDi.register()
@@ -161,11 +163,6 @@ final permissionServiceProvider = Provider<PermissionService>((ref) {
 final notificationServiceProvider = Provider<NotificationService>((ref) {
   throw UnimplementedError('NotificationService is not initialized. Call AppDi.register() first.');
 });
-
-// ============================================================================
-// Feature Provider Exports
-// ============================================================================
-// arcle:feature_exports
 ''';
 
   static String blocInjection() => '''
@@ -185,13 +182,11 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:injectable/injectable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../services/session_manager.dart';
-
 @module
 abstract class AppModule {
   @preResolve
   Future<SharedPreferences> get prefs async =>
-      await SharedPreferences.getInstance();
+      SharedPreferences.getInstance();
 
   @lazySingleton
   FlutterLocalNotificationsPlugin get notificationsPlugin =>
@@ -207,46 +202,47 @@ abstract class AppModule {
         : "import '../network/dio_client.dart';";
     final clientClass = network.isHttp ? 'ApiHttpClient' : 'DioClient';
     return '''
-// GENERATED CODE - This is a stub. Run build_runner to regenerate.
-// ignore_for_file: unused_import
+// GENERATED CODE - Fallback stub until build_runner regenerates injection.config.dart.
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-  import '../network/api_service.dart';
-  $clientImport
-  import '../services/notification_service.dart';
-  import '../services/permission_service.dart';
-  import '../services/pref_manager.dart';
-  import '../services/session_manager.dart';
-  import '../../features/settings/presentation/app_settings_cubit.dart';
-  import 'injectable_module.dart';
+import '../../features/settings/presentation/app_settings_cubit.dart';
+import '../network/api_service.dart';
+$clientImport
+import '../services/notification_service.dart';
+import '../services/permission_service.dart';
+import '../services/pref_manager.dart';
+import '../services/session_manager.dart';
+import 'injectable_module.dart';
 
-GetIt init(GetIt getIt) {
-  final module = AppModule();
-  getIt.registerSingletonAsync<SharedPreferences>(
-    () async => await SharedPreferences.getInstance(),
-  );
-  getIt.registerLazySingleton<PrefManager>(
-    () => PrefManager(getIt<SharedPreferences>()),
-  );
-    getIt.registerLazySingleton<SessionManager>(
-      () => SessionManager(getIt<PrefManager>()),
+extension GetItInjectableX on GetIt {
+  Future<GetIt> init() async {
+    final module = _StubAppModule();
+    registerSingletonAsync<SharedPreferences>(() => module.prefs);
+    registerLazySingleton<PrefManager>(
+      () => PrefManager(this<SharedPreferences>()),
     );
-    getIt.registerLazySingleton<AppSettingsCubit>(
-      () => AppSettingsCubit(getIt<PrefManager>()),
+    registerLazySingleton<SessionManager>(
+      () => SessionManager(this<PrefManager>()),
     );
-  getIt.registerLazySingleton<$clientClass>(
-    () => $clientClass(getIt<SessionManager>()),
-  );
-  getIt.registerLazySingleton<ApiService>(
-    () => ApiService(getIt<$clientClass>()),
-  );
-  getIt.registerLazySingleton<PermissionService>(() => PermissionService());
-  getIt.registerLazySingleton<NotificationService>(
-    () => NotificationService(module.notificationsPlugin),
-  );
-  return getIt;
+    registerLazySingleton<AppSettingsCubit>(
+      () => AppSettingsCubit(this<PrefManager>()),
+    );
+    registerLazySingleton<$clientClass>(
+      () => $clientClass(this<SessionManager>()),
+    );
+    registerLazySingleton<ApiService>(
+      () => ApiService(this<$clientClass>()),
+    );
+    registerLazySingleton<PermissionService>(PermissionService.new);
+    registerLazySingleton<NotificationService>(
+      () => NotificationService(module.notificationsPlugin),
+    );
+    return this;
+  }
 }
+
+class _StubAppModule extends AppModule {}
 ''';
   }
 }

@@ -25,6 +25,7 @@ class GithubActionsTemplates {
     buffer.writeln('      - uses: subosito/flutter-action@v2');
     buffer.writeln('        with:');
     buffer.writeln("          channel: 'stable'");
+    buffer.writeln('          cache: true');
     buffer.writeln('      - run: flutter pub get');
     buffer.writeln('      - run: dart analyze');
     buffer.writeln(

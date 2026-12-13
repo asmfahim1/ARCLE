@@ -8,6 +8,7 @@ import '../templates/core/localization_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/console.dart';
+import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
 
 /// Handles `arcle delete locale <code>` and `arcle del locale <code>`.
@@ -269,14 +270,9 @@ class DeleteCommand {
     if (!pubspecFile.existsSync()) return;
 
     final original = pubspecFile.readAsStringSync();
-    final lines = original.split('\n');
-    final filtered = lines.where((l) {
-      final t = l.trim();
-      return t != '- assets/langs/' && t != '-assets/langs/';
-    }).toList();
-
-    if (filtered.length < lines.length) {
-      pubspecFile.writeAsStringSync(filtered.join('\n'));
+    final updated = PubspecEditor.removeAsset(original, 'assets/langs/');
+    if (updated != original) {
+      pubspecFile.writeAsStringSync(updated);
       ui.itemUpdated('pubspec.yaml (removed assets/langs/ entry)');
     }
   }

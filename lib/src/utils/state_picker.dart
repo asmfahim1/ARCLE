@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import '../state_management.dart';
 import '../ui/cli_ui.dart';
 import 'console.dart';
@@ -34,9 +32,9 @@ class StatePicker {
     }
 
     console.line('');
-    stdout.write('  Enter your choice (1-${StateManagement.values.length}): ');
-
-    final input = stdin.readLineSync()?.trim();
+    final input = console
+        .prompt('  Enter your choice (1-${StateManagement.values.length}): ')
+        ?.trim();
     if (input == null || input.isEmpty) return null;
 
     final number = int.tryParse(input);
@@ -99,9 +97,9 @@ class NetworkPicker {
       '  2. 🛰️ Http - lightweight official package, minimal dependencies',
     );
     console.line('');
-    stdout.write('  Select your Network Ecosystem (1-2) [default: 1]: ');
-
-    final input = stdin.readLineSync()?.trim();
+    final input = console
+        .prompt('  Select your Network Ecosystem (1-2) [default: 1]: ')
+        ?.trim();
     if (input == null || input.isEmpty) return NetworkClient.defaultClient;
 
     final number = int.tryParse(input);

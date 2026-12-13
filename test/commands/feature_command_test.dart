@@ -1,5 +1,16 @@
 import 'package:arcle/src/commands/feature_command.dart';
+import 'package:arcle/src/utils/console.dart';
+import 'package:io/io.dart';
 import 'package:test/test.dart';
+
+class _QuietConsole extends Console {
+  _QuietConsole() : super(enableColor: false, hasTerminal: false);
+  final errors = <String>[];
+  @override
+  void line(String message) {}
+  @override
+  void error(String message) => errors.add(message);
+}
 
 void main() {
   group('FeatureCommand', () {
@@ -71,5 +82,21 @@ void main() {
       final results = FeatureCommand.parser().parse(['create', 'auth']);
       expect(results.command!['force'], isFalse);
     });
+
+    test(
+      'root command accepts direct options and rejects unsafe feature names',
+      () async {
+        final results = FeatureCommand.parser().parse([
+          '--state',
+          'getx',
+          '--no-interactive',
+          '../evil',
+        ]);
+        final console = _QuietConsole();
+        final code = await FeatureCommand(console).run(results);
+        expect(code, ExitCode.usage.code);
+        expect(console.errors.join('\n'), contains('path separators'));
+      },
+    );
   });
 }

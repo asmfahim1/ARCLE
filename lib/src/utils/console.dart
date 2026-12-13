@@ -1,10 +1,14 @@
 import 'dart:io';
 
 class Console {
-  Console({bool? enableColor})
-    : _enableColor = enableColor ?? stdout.supportsAnsiEscapes;
+  Console({bool? enableColor, bool? hasTerminal})
+    : _enableColor = enableColor ?? stdout.supportsAnsiEscapes,
+      _hasTerminal = hasTerminal ?? stdout.hasTerminal;
 
   final bool _enableColor;
+  final bool _hasTerminal;
+
+  bool get hasTerminal => _hasTerminal;
 
   void line(String message) => stdout.writeln(message);
   void error(String message) => stderr.writeln(message);

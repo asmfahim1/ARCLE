@@ -1,4 +1,3 @@
-import '../state_management.dart';
 import '../utils/console.dart';
 import '../utils/version.dart';
 
@@ -41,34 +40,6 @@ class CliUi {
       '     ${console.color('→', ConsoleColor.cyan)} arcle --help           See all commands',
     );
     console.line('');
-  }
-
-  void showStateMenu() {
-    console.line(console.bold('🎯 State management (Riverpod-only):'));
-    console.line('');
-    final item = StateManagement.riverpod;
-    final icon = _stateIcon(item);
-    final name = item.label.padRight(8);
-    console.line('  $icon $name │ ${_description(item)}');
-    console.line('');
-    console.line(
-      console.color(
-        '  💡 Riverpod is the only supported state management in this release.',
-        ConsoleColor.yellow,
-      ),
-    );
-    console.line('');
-  }
-
-  String _stateIcon(StateManagement state) {
-    switch (state) {
-      case StateManagement.bloc:
-        return '🧱';
-      case StateManagement.getx:
-        return '⚡';
-      case StateManagement.riverpod:
-        return '🌊';
-    }
   }
 
   void section(String title) {
@@ -184,40 +155,31 @@ class CliUi {
     error(message);
   }
 
-  String _description(StateManagement state) {
-    switch (state) {
-      case StateManagement.bloc:
-        return 'Event-driven, highly testable, enterprise-ready';
-      case StateManagement.getx:
-        return 'Lightweight, reactive, zero configuration';
-      case StateManagement.riverpod:
-        return 'Type-safe, no context needed, highly flexible';
-    }
-  }
-
   void _banner({
     required String title,
     String? subtitle,
     required bool compact,
   }) {
+    const innerWidth = 58;
     final border = console.color('║', ConsoleColor.cyan);
+    final lineBorder = '═' * innerWidth;
     console.line('');
+    console.line(console.color('  ╔$lineBorder╗', ConsoleColor.cyan));
     console.line(
-      console.color(
-        '  ╔══════════════════════════════════════════════════════════╗',
-        ConsoleColor.cyan,
-      ),
+      '  $border ${console.bold(_padVisible(title, innerWidth - 2))} $border',
     );
-    console.line('  $border  ${console.bold(title.padRight(55))} $border');
     if (subtitle != null && subtitle.trim().isNotEmpty) {
-      console.line('  $border  ${subtitle.padRight(56)}$border');
+      console.line(
+        '  $border ${_padVisible(' $subtitle', innerWidth - 2)} $border',
+      );
     }
-    console.line(
-      console.color(
-        '  ╚══════════════════════════════════════════════════════════╝',
-        ConsoleColor.cyan,
-      ),
-    );
+    console.line(console.color('  ╚$lineBorder╝', ConsoleColor.cyan));
+  }
+
+  String _padVisible(String text, int width) {
+    final len = text.length;
+    if (len >= width) return text;
+    return '$text${' ' * (width - len)}';
   }
 
   String _tag(String label, ConsoleColor color) {

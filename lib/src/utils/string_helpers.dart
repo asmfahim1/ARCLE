@@ -70,6 +70,7 @@ class StringHelpers {
     if (input.isEmpty) return input;
 
     final pascal = toPascalCase(input);
+    if (pascal.isEmpty) return '';
     return pascal[0].toLowerCase() + pascal.substring(1);
   }
 

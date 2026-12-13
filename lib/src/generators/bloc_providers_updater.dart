@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../utils/dart_import_normalizer.dart';
 import '../utils/string_helpers.dart';
 
 class BlocProvidersUpdater {
@@ -65,7 +66,16 @@ class BlocProvidersUpdater {
       );
     }
 
+    content = _normalizeImports(base, content);
     providersFile.writeAsStringSync(content);
     stdout('Updated: lib/core/di/bloc_providers.dart');
+  }
+
+  String _normalizeImports(Directory base, String content) {
+    return DartImportNormalizer.normalizeContentWithMarker(
+      content,
+      projectDir: base,
+      relativeFilePath: 'lib/core/di/bloc_providers.dart',
+    );
   }
 }

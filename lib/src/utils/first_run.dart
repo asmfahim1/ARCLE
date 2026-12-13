@@ -7,7 +7,8 @@ class FirstRunTracker {
 
   final CliUi ui;
 
-  void greetOnce() {
+  void greetOnce({bool interactive = true}) {
+    if (!interactive || !ui.console.hasTerminal) return;
     final file = File(_markerPath());
     if (file.existsSync()) return;
 

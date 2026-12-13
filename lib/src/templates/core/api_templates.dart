@@ -9,6 +9,7 @@ class ApiTemplates {
         ? '@lazySingleton\n'
         : '';
     return '''
+import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
 $injectableImport
@@ -20,20 +21,20 @@ import '../utils/logger.dart';
 /// 
 /// Features:
 /// - Automatic token injection
-/// - Request/response logging (debug mode only)
-/// - Automatic 401 handling with token refresh support
-/// - Retry logic for transient failures
+/// - Request/response logging (debug mode only, secrets redacted)
+/// - Automatic 401 handling with single-flight token refresh support
 /// - Request cancellation support
 $injectableAnno
 class DioClient {
-  late final Dio _dio;
-  final SessionManager _sessionManager;
-  final Map<String, CancelToken> _cancelTokens = {};
-
   DioClient(this._sessionManager) {
     _dio = Dio(_baseOptions);
     _addInterceptors();
   }
+
+  final SessionManager _sessionManager;
+  late final Dio _dio;
+  final Map<String, CancelToken> _cancelTokens = {};
+  Completer<bool>? _refreshCompleter;
 
   BaseOptions get _baseOptions => BaseOptions(
     baseUrl: EnvFactory.current().apiBaseUrl,
@@ -45,81 +46,96 @@ class DioClient {
       HttpHeaders.acceptHeader: 'application/json',
       HttpHeaders.contentTypeHeader: 'application/json',
     },
-    validateStatus: (status) => status != null && status < 500,
+    validateStatus: (status) => status != null && status < 400,
   );
 
   void _addInterceptors() {
-    // Auth interceptor
-    _dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) async {
-        final token = await _sessionManager.getToken();
-        if (token != null && token.isNotEmpty) {
-          options.headers['Authorization'] = 'Bearer \$token';
-        }
-        
-        return handler.next(options);
-      },
-      onResponse: (response, handler) {
-        final options = response.requestOptions;
-        AppLogger.apiCall(
-          method: options.method,
-          url: options.uri.toString(),
-          endpoint: options.path,
-          requestBody: options.data,
-          responseBody: response.data,
-        );
-        return handler.next(response);
-      },
-      onError: (DioException e, handler) async {
-        AppLogger.apiCall(
-          method: e.requestOptions.method,
-          url: e.requestOptions.uri.toString(),
-          endpoint: e.requestOptions.path,
-          requestBody: e.requestOptions.data,
-          responseBody: e.response?.data,
-        );
-        
-        if (e.response?.statusCode == 401) {
-          // Attempt token refresh
-          final refreshed = await _attemptTokenRefresh();
-          if (refreshed) {
-            // Retry the original request
-            try {
-              final retryResponse = await _retry(e.requestOptions);
-              return handler.resolve(retryResponse);
-            } catch (retryError) {
-              return handler.next(e);
-            }
-          } else {
-            await _sessionManager.clearSession();
+    _dio.interceptors.add(
+      QueuedInterceptorsWrapper(
+        onRequest: (options, handler) async {
+          final token = await _sessionManager.getToken();
+          if (token != null && token.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer \$token';
           }
-        }
-        
-        return handler.next(e);
-      },
-    ));
+          return handler.next(options);
+        },
+        onResponse: (response, handler) {
+          final options = response.requestOptions;
+          AppLogger.apiCall(
+            method: options.method,
+            url: options.uri.toString(),
+            endpoint: options.path,
+            requestBody: options.data,
+            responseBody: response.data,
+          );
+          return handler.next(response);
+        },
+        onError: (DioException e, handler) async {
+          AppLogger.apiCall(
+            method: e.requestOptions.method,
+            url: e.requestOptions.uri.toString(),
+            endpoint: e.requestOptions.path,
+            requestBody: e.requestOptions.data,
+            responseBody: e.response?.data,
+          );
 
+          if (e.response?.statusCode == 401 &&
+              e.requestOptions.extra['_retried'] != true) {
+            final refreshed = await _attemptTokenRefresh();
+            if (refreshed) {
+              try {
+                final retryResponse = await _retry(e.requestOptions);
+                return handler.resolve(retryResponse);
+              } catch (_) {
+                return handler.next(e);
+              }
+            } else {
+              await _sessionManager.clearSession();
+            }
+          }
+
+          return handler.next(e);
+        },
+      ),
+    );
   }
-  
+
   Future<bool> _attemptTokenRefresh() async {
+    if (_refreshCompleter != null) {
+      return _refreshCompleter!.future;
+    }
+    final completer = Completer<bool>();
+    _refreshCompleter = completer;
     try {
       final refreshToken = await _sessionManager.getRefreshToken();
-      if (refreshToken == null) return false;
-      
+      if (refreshToken == null || refreshToken.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+
       // TODO: Implement your token refresh logic here
       // final response = await _dio.post('/auth/refresh', data: {'refresh_token': refreshToken});
-      // await _sessionManager.saveTokens(response.data['access_token'], response.data['refresh_token']);
+      // await _sessionManager.updateTokens(
+      //   accessToken: response.data['access_token'],
+      //   refreshToken: response.data['refresh_token'],
+      // );
+      // completer.complete(true);
       // return true;
-      
+
+      completer.complete(false);
       return false;
     } catch (_) {
+      completer.complete(false);
       return false;
+    } finally {
+      _refreshCompleter = null;
     }
   }
-  
+
   Future<Response<dynamic>> _retry(RequestOptions options) async {
     final token = await _sessionManager.getToken();
     options.headers['Authorization'] = 'Bearer \$token';
+    options.extra['_retried'] = true;
     return _dio.fetch(options);
   }
   
@@ -183,12 +199,6 @@ import 'result.dart';
 /// [ResponseHandler] below consumes [BaseResponse] rather than re-parsing
 /// the raw JSON itself, so response-shape detection lives in one place.
 class BaseResponse<T> {
-  final bool success;
-  final String message;
-  final T? data;
-  final int? statusCode;
-  final Map<String, dynamic>? errors;
-
   const BaseResponse({
     required this.success,
     required this.message,
@@ -226,16 +236,22 @@ class BaseResponse<T> {
           : null,
     );
   }
-  
+
   /// Create a successful response
   factory BaseResponse.success(T data, {String message = 'Success'}) {
     return BaseResponse(success: true, message: message, data: data);
   }
-  
+
   /// Create a failed response
   factory BaseResponse.failure(String message, {int? statusCode}) {
     return BaseResponse(success: false, message: message, statusCode: statusCode);
   }
+
+  final bool success;
+  final String message;
+  final T? data;
+  final int? statusCode;
+  final Map<String, dynamic>? errors;
   
   /// Check if response has validation errors
   bool get hasValidationErrors => errors != null && errors!.isNotEmpty;
@@ -427,12 +443,6 @@ $catchClause
 
 /// Model for paginated API responses
 class PaginatedResponse<T> {
-  final List<T> items;
-  final int page;
-  final int totalPages;
-  final int totalItems;
-  final bool hasMore;
-
   const PaginatedResponse({
     required this.items,
     required this.page,
@@ -477,6 +487,12 @@ class PaginatedResponse<T> {
     );
   }
 
+  final List<T> items;
+  final int page;
+  final int totalPages;
+  final int totalItems;
+  final bool hasMore;
+
   static Map<String, dynamic>? _asMap(dynamic value) {
     if (value is Map<String, dynamic>) return value;
     if (value is Map) {
@@ -514,15 +530,15 @@ import '../utils/logger.dart';
 
 /// Lightweight, structured response object returned by HTTP operations.
 class ApiResponse {
-  final int statusCode;
-  final dynamic data;
-  final Map<String, String> headers;
-
   const ApiResponse({
     required this.statusCode,
     this.data,
     this.headers = const {},
   });
+
+  final int statusCode;
+  final dynamic data;
+  final Map<String, String> headers;
 
   bool get isSuccess => statusCode >= 200 && statusCode < 300;
 }
@@ -530,12 +546,13 @@ class ApiResponse {
 /// Robust HTTP client based on package:http with auth injection, logging, and retry.
 $injectableAnno
 class ApiHttpClient {
+  ApiHttpClient(this._sessionManager, [http.Client? client])
+    : _innerClient = client ?? http.Client();
+
   final SessionManager _sessionManager;
   final http.Client _innerClient;
   final Map<String, Completer<void>> _cancelTokens = {};
-
-  ApiHttpClient(this._sessionManager, [http.Client? client])
-      : _innerClient = client ?? http.Client();
+  Completer<bool>? _refreshCompleter;
 
   String get baseUrl => EnvFactory.current().apiBaseUrl;
 
@@ -668,20 +685,52 @@ class ApiHttpClient {
       );
       request.headers.addAll(requestHeaders);
 
+      final filesToUpload = <MapEntry<String, File>>[];
       for (final entry in data.entries) {
         final val = entry.value;
         if (val is File) {
-          request.files.add(
-            await http.MultipartFile.fromPath(entry.key, val.path),
-          );
+          filesToUpload.add(MapEntry(entry.key, val));
         } else if (val is List<File>) {
           for (final f in val) {
-            request.files.add(
-              await http.MultipartFile.fromPath(entry.key, f.path),
-            );
+            filesToUpload.add(MapEntry(entry.key, f));
           }
         } else if (val != null) {
           request.fields[entry.key] = val.toString();
+        }
+      }
+
+      if (filesToUpload.isNotEmpty) {
+        final lengths = <int>[];
+        var totalBytes = 0;
+        for (final entry in filesToUpload) {
+          final len = await entry.value.length();
+          lengths.add(len);
+          totalBytes += len;
+        }
+        var sentBytes = 0;
+        for (var i = 0; i < filesToUpload.length; i++) {
+          final entry = filesToUpload[i];
+          final file = entry.value;
+          final fileLength = lengths[i];
+          final stream = onProgress == null
+              ? file.openRead()
+              : file.openRead().transform(
+                  StreamTransformer<List<int>, List<int>>.fromHandlers(
+                    handleData: (chunk, sink) {
+                      sentBytes += chunk.length;
+                      onProgress(sentBytes, totalBytes);
+                      sink.add(chunk);
+                    },
+                  ),
+                );
+          request.files.add(
+            http.MultipartFile(
+              entry.key,
+              stream,
+              fileLength,
+              filename: file.path.split(Platform.pathSeparator).last,
+            ),
+          );
         }
       }
 
@@ -770,12 +819,24 @@ class ApiHttpClient {
   }
 
   Future<bool> _attemptTokenRefresh() async {
+    if (_refreshCompleter != null) {
+      return _refreshCompleter!.future;
+    }
+    final completer = Completer<bool>();
+    _refreshCompleter = completer;
     try {
       final refreshToken = await _sessionManager.getRefreshToken();
-      if (refreshToken == null) return false;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+      completer.complete(false);
       return false;
     } catch (_) {
+      completer.complete(false);
       return false;
+    } finally {
+      _refreshCompleter = null;
     }
   }
 
@@ -824,9 +885,9 @@ import 'http_client.dart';
 /// Centralized API service for all HTTP operations using package:http.
 $injectableAnno
 class ApiService {
-  final ApiHttpClient _client;
-
   ApiService(this._client);
+
+  final ApiHttpClient _client;
 
   /// GET request
   Future<ApiResponse> get(
@@ -965,9 +1026,9 @@ import 'dio_client.dart';
 /// Centralized API service for all HTTP operations using Dio.
 $injectableAnno
 class ApiService {
-  final DioClient _client;
-
   ApiService(this._client);
+
+  final DioClient _client;
   
   Dio get _dio => _client.instance;
 

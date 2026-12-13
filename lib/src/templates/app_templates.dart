@@ -159,7 +159,10 @@ MultiBlocProvider(
               final media = MediaQuery.of(context);
               return MediaQuery(
                 data: media.copyWith(
-                  textScaler: const TextScaler.linear(1.0),
+                  textScaler: media.textScaler.clamp(
+                    minScaleFactor: 0.85,
+                    maxScaleFactor: 1.3,
+                  ),
                 ),
                 child: child ?? const SizedBox.shrink(),
               );
@@ -198,7 +201,10 @@ GetBuilder<AppSettingsController>(
             final media = MediaQuery.of(context);
             return MediaQuery(
               data: media.copyWith(
-                textScaler: const TextScaler.linear(1.0),
+                textScaler: media.textScaler.clamp(
+                  minScaleFactor: 0.85,
+                  maxScaleFactor: 1.3,
+                ),
               ),
               child: child ?? const SizedBox.shrink(),
             );
@@ -234,7 +240,10 @@ Consumer(
             final media = MediaQuery.of(context);
             return MediaQuery(
               data: media.copyWith(
-                textScaler: const TextScaler.linear(1.0),
+                textScaler: media.textScaler.clamp(
+                  minScaleFactor: 0.85,
+                  maxScaleFactor: 1.3,
+                ),
               ),
               child: child ?? const SizedBox.shrink(),
             );

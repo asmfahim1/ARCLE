@@ -1,6 +1,9 @@
 import 'package:args/args.dart';
 import 'package:io/io.dart';
 import 'commands/add_command.dart';
+import 'commands/agent_command.dart';
+import 'commands/ai_command.dart';
+import 'commands/auto_gen_di_command.dart';
 import 'commands/build_command.dart';
 import 'commands/ci_command.dart';
 import 'commands/configure_ai_command.dart';
@@ -8,25 +11,29 @@ import 'commands/create_command.dart';
 import 'commands/delete_command.dart';
 import 'commands/doctor_command.dart';
 import 'commands/feature_command.dart';
-import 'commands/auto_gen_di_command.dart';
 import 'commands/gen_di_command.dart';
 import 'commands/gen_doc_command.dart';
 import 'commands/history_command.dart';
 import 'commands/init_command.dart';
+import 'commands/localization_command.dart';
 import 'commands/organize_command.dart';
 import 'commands/review_command.dart';
+import 'commands/upgrade_command.dart';
 import 'commands/verify_command.dart';
 import 'ui/cli_ui.dart';
-import 'utils/console.dart';
 import 'utils/command_suggester.dart';
+import 'utils/console.dart';
 import 'utils/first_run.dart';
 import 'utils/version.dart';
 
 class Cli {
+  Cli({Console? console}) : _console = console;
+
+  final Console? _console;
+
   Future<int> run(List<String> args) async {
-    final console = Console();
+    final console = _console ?? Console();
     final ui = CliUi(console);
-    FirstRunTracker(ui).greetOnce();
     final parser = _buildParser();
     final normalizedArgs = _normalizeArgs(args);
 
@@ -40,10 +47,38 @@ class Cli {
       return ExitCode.usage.code;
     }
 
-    if (results['help'] == true || results.command == null) {
+    if (results['version'] == true) {
+      console.line('ARCLE CLI v$arcleVersion');
+      return ExitCode.success.code;
+    }
+
+    if (results['help'] == true) {
       console.line(_usage(parser));
       return ExitCode.success.code;
     }
+
+    if (results.command == null) {
+      if (results.rest.isNotEmpty) {
+        final unknown = results.rest.first;
+        ui.error('Unknown command: $unknown');
+        final suggestion = CommandSuggester().suggest(unknown, _commandNames());
+        if (suggestion != null) {
+          ui.info('Did you mean: ${console.bold('arcle $suggestion')}?');
+        }
+        console.line('');
+        ui.info(
+          'Run ${console.bold('arcle --help')} to see available commands.',
+        );
+        return ExitCode.usage.code;
+      }
+      FirstRunTracker(ui).greetOnce(interactive: true);
+      console.line(_usage(parser));
+      return ExitCode.success.code;
+    }
+
+    final isNonInteractive =
+        args.contains('--no-interactive') || args.contains('--json');
+    FirstRunTracker(ui).greetOnce(interactive: !isNonInteractive);
 
     final cmd = results.command!;
     switch (cmd.name) {
@@ -56,7 +91,6 @@ class Cli {
       case 'doctor':
         return DoctorCommand(console).run(cmd);
       case 'auto-gen-di':
-        return AutoGenDiCommand(console).run(cmd);
       case 'auto_gen_di':
         return AutoGenDiCommand(console).run(cmd);
       case 'gen-di':
@@ -69,6 +103,10 @@ class Cli {
         return VerifyCommand(console).run(cmd);
       case 'configure-ai':
         return ConfigureAiCommand(console).run(cmd);
+      case 'ai':
+        return AiCommand(console).run(cmd);
+      case 'agent':
+        return AgentCommand(console).run(cmd);
       case 'review':
         return ReviewCommand(console).run(cmd);
       case 'organize':
@@ -79,21 +117,14 @@ class Cli {
         return AddCommand(console).run(cmd);
       case 'delete':
         return DeleteCommand(console).run(cmd);
+      case 'localization':
+        return LocalizationCommand(console).run(cmd);
       case 'history':
         return HistoryCommand(console).run(cmd);
+      case 'upgrade':
+        return UpgradeCommand(console).run(cmd);
       default:
         ui.error('Unknown command: ${cmd.name}');
-        final suggestion = CommandSuggester().suggest(
-          cmd.name!,
-          _commandNames(),
-        );
-        if (suggestion != null) {
-          ui.info('Did you mean: ${console.bold('arcle $suggestion')}?');
-        }
-        console.line('');
-        ui.info(
-          'Run ${console.bold('arcle --help')} to see available commands.',
-        );
         return ExitCode.usage.code;
     }
   }
@@ -101,11 +132,11 @@ class Cli {
   List<String> _normalizeArgs(List<String> args) {
     if (args.isEmpty) return args;
 
-    final shortcutAliases = <String, List<String>>{
+    const shortcutAliases = <String, List<String>>{
       '--b--r': ['build', 'apk', '--release'],
       '--b--d': ['build', 'apk', '--debug'],
     };
-    final commandAliases = <String, String>{
+    const commandAliases = <String, String>{
       'new': 'create',
       'setup': 'init',
       'feat': 'feature',
@@ -118,6 +149,7 @@ class Cli {
       'audit': 'review',
       'agent-init': 'configure-ai',
       'del': 'delete',
+      'l10n': 'localization',
     };
 
     final shortcutReplacement = shortcutAliases[args.first];
@@ -138,7 +170,19 @@ class Cli {
   }
 
   ArgParser _buildParser() {
-    final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    final parser = ArgParser()
+      ..addFlag(
+        'help',
+        abbr: 'h',
+        negatable: false,
+        help: 'Show this help message',
+      )
+      ..addFlag(
+        'version',
+        abbr: 'v',
+        negatable: false,
+        help: 'Print ARCLE CLI version',
+      );
     parser.addCommand('create', CreateCommand.parser());
     parser.addCommand('init', InitCommand.parser());
     parser.addCommand('feature', FeatureCommand.parser());
@@ -150,12 +194,16 @@ class Cli {
     parser.addCommand('gen-doc', GenDocCommand.parser());
     parser.addCommand('verify', VerifyCommand.parser());
     parser.addCommand('configure-ai', ConfigureAiCommand.parser());
+    parser.addCommand('ai', AiCommand.parser());
+    parser.addCommand('agent', AgentCommand.parser());
     parser.addCommand('review', ReviewCommand.parser());
     parser.addCommand('organize', OrganizeCommand.parser());
     parser.addCommand('ci', CiCommand.parser());
     parser.addCommand('add', AddCommand.parser());
     parser.addCommand('delete', DeleteCommand.parser());
+    parser.addCommand('localization', LocalizationCommand.parser());
     parser.addCommand('history', HistoryCommand.parser());
+    parser.addCommand('upgrade', UpgradeCommand.parser());
     return parser;
   }
 
@@ -182,57 +230,67 @@ class Cli {
       'ver',
       'configure-ai',
       'agent-init',
+      'ai',
+      'agent',
       'review',
-      'organize',
       'audit',
+      'organize',
       'ci',
       'add',
       'delete',
       'del',
+      'localization',
+      'l10n',
       'history',
+      'upgrade',
     ];
   }
 
   String _usage(ArgParser parser) {
+    final versionLine = 'ARCLE Version : $arcleVersion'.padRight(49);
     return [
       '',
       '  ╔══════════════════════════════════════════════════════════╗',
-      '  ║   🚀  ${'ARCLE Version : $arcleVersion'.padRight(52)}    ║',
-      '  ║    Build production-ready Flutter apps with ease         ║',
+      '  ║   🚀  $versionLine  ║',
+      '  ║   Build production-ready Flutter apps with ease          ║',
       '  ╚══════════════════════════════════════════════════════════╝',
       '',
       '  USAGE',
       '    arcle <command> [options]',
       '',
       '  COMMANDS',
-      '    📦  create <name>    Create a new Flutter project + clean architecture',
+      '    📦  create <name>      Create a new Flutter project + clean architecture',
       '         alias: new',
-      '    🔧️  init             Scaffold clean architecture in existing project',
+      '    🔧  init               Scaffold clean architecture in existing project',
       '         alias: setup',
-      '    ✨  feature <name>   Generate a feature (data/domain/presentation)',
+      '    ✨  feature <name>     Generate a feature (data/domain/presentation)',
       '         alias: feat',
-      '    🤷  doctor           Validate project health and safe repairs',
+      '    🩺  doctor             Validate project health and safe repairs',
       '         alias: health',
-      '    🔄  auto-gen-di      Auto-gen DI + dependencies + build_runner (complete)',
+      '    🔄  auto-gen-di        Auto-gen DI + dependencies + build_runner (complete)',
       '         alias: autodi',
-      '    🔧  gen-di           Generate DI files only (manual control)',
+      '    🔧  gen-di             Generate DI files only (manual control)',
       '         alias: di',
-      '    🔨  build            Build APK (debug or release)',
+      '    🔨  build              Build APK or AppBundle (debug or release)',
       '         alias: b',
-      '    📚  gen-doc          Generate architecture documentation',
+      '    📚  gen-doc            Generate architecture documentation (.docx / .tex)',
       '         alias: docs',
-      '    ✅  verify           Run analyze/test/codegen verification',
+      '    ✅  verify             Run analyze/test/codegen/16KB/structure checks',
       '         alias: ver',
-      '    ⚙️   configure-ai    Add AI agent context to an existing project',
+      '    ⚙️   configure-ai       Add AI agent context to an existing project',
       '         alias: agent-init',
-      '    🔍  review           Pre-commit quality gate (analyze, format, missing tests)',
-      '    🧹  organize imports Organize full package imports',
+      '    🤖  ai                 Manage shared .ai/ configuration (init/sync/validate/doctor)',
+      '    🤖  agent              Manage AI agent adapters (add/remove/switch/list/validate)',
+      '    🔍  review             Pre-commit quality gate (analyze, format, missing tests, AI)',
       '         alias: audit, -r',
-      '    🚀  ci add <target>  Add a CI/CD pipeline (github, gitlab)',
-      '    🌍  add locale <c>   Add a locale to the project',
-      '    🗑️   delete locale   Remove a locale from the project',
+      '    🧹  organize imports   Organize full package imports',
+      '    🚀  ci add <target>    Add a CI/CD pipeline (github, gitlab)',
+      '    🌍  add locale <c>     Add a locale to the project',
+      '    🗑️   delete locale      Remove a locale from the project',
       '         alias: del',
-      '    📝  history add     Log AI/human work to docs/HISTORY.md',
+      '    🌐  localization       Bulk add or remove localization (alias: l10n)',
+      '    📝  history add        Log AI/human work to docs/HISTORY.md',
+      '    ⬆️   upgrade            Upgrade an existing ARCLE project to v$arcleVersion',
       '',
       '  DI COMMAND DIFFERENCES',
       '    ─────────────────────────────────────────────────────────────',
@@ -242,28 +300,28 @@ class Cli {
       '',
       '  STATE MANAGEMENT OPTIONS',
       '    🧱  BLoC       Business Logic Component, predictable state',
-      '      GetX       Lightweight, reactive, no boilerplate',
+      '    ⚡  GetX       Lightweight, reactive, no boilerplate',
       '    🌊  Riverpod   Type-safe, no context needed',
       '',
       '  GLOBAL OPTIONS',
       parser.usage,
       '',
       '  EXAMPLES',
-      '    arcle create my_app                  # Arrow-key menu selects state',
+      '    arcle create my_app                  # Prompt selects state and network',
       '    arcle create my_app --state bloc     # Explicit state (CI/CD)',
       '    arcle feature payments               # Generate a feature',
       '    arcle configure-ai                   # Add AI agent context after create',
-      '    arcle review                         # Quick pre-commit check',
-      '    arcle review                         # Full review + coverage + AI report',
-      '    arcle -r                             # Shortcut for full review',
-      '    arcle organize imports              # Organize package imports',
+      '    arcle review                         # Pre-commit check + coverage + AI review',
+      '    arcle -r --skip-ai                   # Pre-commit check without AI review',
+      '    arcle organize imports               # Organize package imports',
       '    arcle build apk --release            # Build release APK',
+      '    arcle verify --full                  # Run all structural and 16 KB checks',
       '    arcle ci add github                  # Add a GitHub Actions pipeline',
-      '    arcle ci add gitlab --coverage        # Add a GitLab CI pipeline with coverage',
+      '    arcle ci add gitlab --coverage       # Add a GitLab CI pipeline with coverage',
       '    arcle add locale bn                  # Add a locale',
       '    arcle delete locale bn               # Remove a locale',
       '    arcle history add --summary "Fixed login" --agent claude',
-      '                                          # Log work to docs/HISTORY.md',
+      '                                         # Log work to docs/HISTORY.md',
       '',
       '  DI COMMAND EXAMPLES',
       '    arcle gen-di                         # Quick DI update (manual build)',

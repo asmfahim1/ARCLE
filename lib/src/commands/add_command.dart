@@ -8,6 +8,7 @@ import '../templates/core/localization_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/console.dart';
+import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
 
 /// Handles `arcle add locale <code>` and `arcle add loc <code>`.
@@ -270,12 +271,15 @@ class AddCommand {
     var content = original;
 
     if (!RegExp(r'^\s*intl\s*:', multiLine: true).hasMatch(content)) {
-      content = _addDep(content, 'intl', 'any');
+      content = PubspecEditor.addDependency(content, 'intl', 'any');
     }
     if (!content.contains('flutter_localizations')) {
-      content = _addSdkDep(content, 'flutter_localizations');
+      content = PubspecEditor.addSdkDependency(
+        content,
+        'flutter_localizations',
+      );
     }
-    content = _ensureLangsAsset(content);
+    content = PubspecEditor.ensureAssets(content, const ['assets/langs/']);
 
     if (content != original) {
       pubspecFile.writeAsStringSync(content);
@@ -377,69 +381,6 @@ class AddCommand {
 
     lines.insertAll(insertBefore, section);
     return lines.join('\n');
-  }
-
-  // ─── pubspec helpers ──────────────────────────────────────────────────────
-
-  String _addDep(String content, String name, String version) {
-    final lines = content.split('\n');
-    final idx = lines.indexWhere((l) => l.trim() == 'dependencies:');
-    if (idx == -1) return content;
-    if (lines.any((l) => l.trimLeft().startsWith('$name:'))) return content;
-    final indent = _detectIndent(lines, idx);
-    lines.insert(idx + 1, '$indent$name: $version');
-    return lines.join('\n');
-  }
-
-  String _addSdkDep(String content, String name) {
-    final lines = content.split('\n');
-    final idx = lines.indexWhere((l) => l.trim() == 'dependencies:');
-    if (idx == -1) return content;
-    if (lines.any((l) => l.trimLeft().startsWith('$name:'))) return content;
-    final indent = _detectIndent(lines, idx);
-    lines.insert(idx + 1, '$indent$name:');
-    lines.insert(idx + 2, '$indent  sdk: flutter');
-    return lines.join('\n');
-  }
-
-  String _ensureLangsAsset(String content) {
-    const path = 'assets/langs/';
-    if (content.contains(path)) return content;
-    final lines = content.split('\n');
-
-    var assetsIdx = -1;
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i].trimLeft().startsWith('assets:')) {
-        assetsIdx = i;
-        break;
-      }
-    }
-    if (assetsIdx != -1) {
-      var insertAfter = assetsIdx + 1;
-      for (var i = assetsIdx + 1; i < lines.length; i++) {
-        if (lines[i].isNotEmpty && !lines[i].startsWith(' ')) break;
-        if (lines[i].trimLeft().startsWith('-')) insertAfter = i + 1;
-      }
-      lines.insert(insertAfter, '    - $path');
-      return lines.join('\n');
-    }
-
-    final flutterIdx = lines.indexWhere(
-      (l) => l.trim() == 'flutter:' && !l.startsWith(' '),
-    );
-    if (flutterIdx == -1) return content;
-    lines.insertAll(flutterIdx + 1, ['  assets:', '    - $path']);
-    return lines.join('\n');
-  }
-
-  String _detectIndent(List<String> lines, int sectionIdx) {
-    for (var i = sectionIdx + 1; i < lines.length; i++) {
-      if (lines[i].trim().isEmpty) continue;
-      final leading = lines[i].length - lines[i].trimLeft().length;
-      if (leading > 0) return lines[i].substring(0, leading);
-      break;
-    }
-    return '  ';
   }
 
   // ─── file helper ─────────────────────────────────────────────────────────

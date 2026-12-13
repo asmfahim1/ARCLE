@@ -4,7 +4,6 @@ class WidgetsTemplates {
   static String svgIcon() => '''
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import '../theme_manager/app_colors.dart';
 
 class SvgIcon extends StatelessWidget {
   const SvgIcon(
@@ -37,26 +36,6 @@ import 'package:flutter/material.dart';
 import '../theme_manager/app_colors.dart';
 
 class CommonLoader extends StatelessWidget {
-  final double? size;
-  final Color? color;
-  final double strokeWidth;
-  final bool _isShimmer;
-
-  // Shimmer configurable properties
-  final double? width;
-  final double? height;
-  final BoxBorder? border;
-  final BorderRadiusGeometry? borderRadius;
-  final double? radius;
-  final Color? shimmerColor;
-  final Color? baseColor;
-  final Color? highlightColor;
-  final Duration duration;
-  final BoxShape shape;
-  final Widget? child;
-  final EdgeInsetsGeometry? margin;
-  final EdgeInsetsGeometry? padding;
-
   /// Default constructor for a CircularProgressIndicator loader.
   const CommonLoader({
     super.key,
@@ -121,6 +100,26 @@ class CommonLoader extends StatelessWidget {
         color = null,
         strokeWidth = 4.0;
 
+  final double? size;
+  final Color? color;
+  final double strokeWidth;
+  final bool _isShimmer;
+
+  // Shimmer configurable properties
+  final double? width;
+  final double? height;
+  final BoxBorder? border;
+  final BorderRadiusGeometry? borderRadius;
+  final double? radius;
+  final Color? shimmerColor;
+  final Color? baseColor;
+  final Color? highlightColor;
+  final Duration duration;
+  final BoxShape shape;
+  final Widget? child;
+  final EdgeInsetsGeometry? margin;
+  final EdgeInsetsGeometry? padding;
+
   @override
   Widget build(BuildContext context) {
     if (_isShimmer) {
@@ -169,20 +168,6 @@ class CommonLoader extends StatelessWidget {
 /// - [duration] and [shape]
 /// - Optional [child] widget to shimmer complex layouts
 class CommonShimmer extends StatefulWidget {
-  final double? width;
-  final double? height;
-  final BoxBorder? border;
-  final BorderRadiusGeometry? borderRadius;
-  final double? radius;
-  final Color? shimmerColor;
-  final Color? baseColor;
-  final Color? highlightColor;
-  final Duration duration;
-  final BoxShape shape;
-  final Widget? child;
-  final EdgeInsetsGeometry? margin;
-  final EdgeInsetsGeometry? padding;
-
   const CommonShimmer({
     super.key,
     this.width,
@@ -259,6 +244,20 @@ class CommonShimmer extends StatefulWidget {
       child: child,
     );
   }
+
+  final double? width;
+  final double? height;
+  final BoxBorder? border;
+  final BorderRadiusGeometry? borderRadius;
+  final double? radius;
+  final Color? shimmerColor;
+  final Color? baseColor;
+  final Color? highlightColor;
+  final Duration duration;
+  final BoxShape shape;
+  final Widget? child;
+  final EdgeInsetsGeometry? margin;
+  final EdgeInsetsGeometry? padding;
 
   @override
   State<CommonShimmer> createState() => _CommonShimmerState();
@@ -418,7 +417,7 @@ class CommonButton extends StatelessWidget {
   });
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final Color? backgroundColor;
   final Color? foregroundColor;
   final Color? disabledBackgroundColor;
@@ -433,8 +432,8 @@ class CommonButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
     final defaultBg = AppColors.primary(context);
-    final defaultFg = Colors.white;
-    final defaultDisabledBg = AppColors.disabled;
+    const defaultFg = Colors.white;
+    const defaultDisabledBg = AppColors.disabled;
     final defaultDisabledFg = isDark ? Colors.black45 : Colors.white70;
 
     final theme = Theme.of(context);
@@ -633,7 +632,7 @@ class CommonDropdown<T> extends StatelessWidget {
     final effectiveIconColor = iconColor ?? AppColors.textSecondary(context);
 
     return DropdownButtonFormField<T>(
-      value: value,
+      initialValue: value,
       isExpanded: true,
       dropdownColor: effectiveDropdownColor,
       iconEnabledColor: effectiveIconColor,
@@ -1053,6 +1052,11 @@ class CommonImageContainer extends StatelessWidget {
     BoxFit fit = BoxFit.cover,
     Color? color,
     BoxBorder? border,
+    EdgeInsets? margin,
+    EdgeInsets? padding,
+    Alignment? alignment,
+    Clip? clipBehavior,
+    List<BoxShadow>? boxShadow,
   }) {
     return CommonImageContainer._(
       key: key,
@@ -1069,6 +1073,11 @@ class CommonImageContainer extends StatelessWidget {
       fit: fit,
       color: color,
       border: border,
+      margin: margin,
+      padding: padding,
+      alignment: alignment,
+      clipBehavior: clipBehavior,
+      boxShadow: boxShadow,
     );
   }
 
@@ -1077,6 +1086,11 @@ class CommonImageContainer extends StatelessWidget {
     double? height,
     double? width,
     EdgeInsets? padding,
+    EdgeInsets? margin,
+    Alignment? alignment,
+    Clip? clipBehavior,
+    List<BoxShadow>? boxShadow,
+    BoxBorder? border,
     required String assetPath,
     double borderRadius = 0,
     bool isCircle = false,
@@ -1089,6 +1103,11 @@ class CommonImageContainer extends StatelessWidget {
       height: height,
       width: width,
       padding: padding,
+      margin: margin,
+      alignment: alignment,
+      clipBehavior: clipBehavior,
+      boxShadow: boxShadow,
+      border: border,
       imageUrl: assetPath,
       sourceType: ImageSourceType.offline,
       borderRadius: borderRadius,
@@ -1171,7 +1190,7 @@ class CommonImageContainer extends StatelessWidget {
             isCircle
                 ? null
                 : BorderRadius.circular(Dimensions.radius(borderRadius ?? 10)),
-        border: imageUrl?.isEmpty == true ? border : null,
+        border: border,
         boxShadow: boxShadow,
       ),
       clipBehavior: clipBehavior ?? Clip.hardEdge,
@@ -1355,8 +1374,7 @@ class PaginatedListView<T> extends StatelessWidget {
                 ? _separatedList()
                 : _normalList(),
 
-          if (_bottomWidget(context) != null)
-            _bottomWidget(context)!,
+          ?_bottomWidget(context),
         ],
       ),
     );
@@ -1371,7 +1389,7 @@ class PaginatedListView<T> extends StatelessWidget {
         padding != null
             ? SliverPadding(padding: padding!, sliver: listSliver)
             : listSliver,
-        if (bottom != null) bottom,
+        ?bottom,
       ],
     );
   }
@@ -1467,7 +1485,9 @@ class CommonRetryWidget extends StatelessWidget {
             Text(
               message,
               style: TextStyle(
-                color: AppColors.slate700,
+                color: AppColors.isDark(context)
+                    ? AppColors.darkTextSecondary
+                    : AppColors.slate700,
                 fontSize: Dimensions.font(14),
               ),
               textAlign: TextAlign.center,

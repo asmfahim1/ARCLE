@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../utils/pubspec_editor.dart';
 import '../utils/string_helpers.dart';
 
 /// Updates the core providers.dart file when a new Riverpod feature is created.
@@ -35,10 +36,15 @@ class RiverpodProvidersUpdater {
     }
 
     final snake = StringHelpers.snakeCase(featureName);
+    final pubspec = File('${base.path}${Platform.pathSeparator}pubspec.yaml');
+    final packageName = pubspec.existsSync()
+        ? PubspecEditor.readValue(pubspec.readAsStringSync(), 'name')
+        : null;
 
-    // Add import for the feature providers
-    final providerImport =
-        "export '../../features/$snake/presentation/providers/${snake}_providers.dart';";
+    // Add export for the feature providers using package import when available.
+    final providerImport = (packageName != null && packageName.isNotEmpty)
+        ? "export 'package:$packageName/features/$snake/presentation/providers/${snake}_providers.dart';"
+        : "export '../../features/$snake/presentation/providers/${snake}_providers.dart';";
 
     if (!content.contains(providerImport)) {
       if (content.contains(exportMarker)) {

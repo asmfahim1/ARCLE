@@ -9,15 +9,17 @@ import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/command_suggester.dart';
 import '../utils/console.dart';
+import '../utils/identifier_validator.dart';
 import '../utils/state_picker.dart';
+import '../utils/string_helpers.dart';
 
 class FeatureCommand {
   FeatureCommand(this.console);
 
   final Console console;
 
-  static ArgParser parser() {
-    final create = ArgParser()
+  static ArgParser _configureCreateOptions(ArgParser p) {
+    return p
       ..addOption(
         'state',
         abbr: 's',
@@ -42,10 +44,14 @@ class FeatureCommand {
         help: 'Prompt for any missing values',
         defaultsTo: true,
       );
+  }
 
-    return ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
-      ..addCommand('create', create);
+  static ArgParser parser() {
+    final create = _configureCreateOptions(ArgParser());
+    final root = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    _configureCreateOptions(root);
+    root.addCommand('create', create);
+    return root;
   }
 
   Future<int> run(ArgResults cmd) async {
@@ -95,6 +101,17 @@ class FeatureCommand {
       }
     }
 
+    final trimmedName = featureName.trim();
+    final normalizedSnake = StringHelpers.snakeCase(trimmedName);
+    final nameError = IdentifierValidator.validateFeatureName(
+      trimmedName,
+      normalizedSnake,
+    );
+    if (nameError != null) {
+      ui.error(nameError);
+      return ExitCode.usage.code;
+    }
+
     final targetDir = Directory(
       _readStringOption(cmd, 'path') ?? Directory.current.path,
     );
@@ -127,9 +144,10 @@ class FeatureCommand {
       force: _readBoolOption(cmd, 'force', false),
     );
     ui.section('✨ Creating Feature Module');
-    ui.step('FEATURE ', featureName.trim());
+    ui.step('FEATURE ', normalizedSnake);
     ui.step('STATE   ', '${state.label} ${_stateIcon(state)}');
-    generator.createFeature(targetDir, featureName.trim());
+    generator.createFeature(targetDir, trimmedName);
+    await generator.formatProject(targetDir);
     return ExitCode.success.code;
   }
 
@@ -161,7 +179,7 @@ class FeatureCommand {
       '  arcle feature <feature_name> [options]',
       '',
       'Options:',
-      parser().usage,
+      parser().commands['create']!.usage,
     ].join('\n');
   }
 }

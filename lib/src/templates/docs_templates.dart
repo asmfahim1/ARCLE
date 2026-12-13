@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import '../utils/docx_builder.dart';
+
 /// Project metadata for documentation generation
 class ProjectInfo {
   final String name;
@@ -38,38 +42,47 @@ class DocsTemplates {
     String flutterVersion = '',
     String dartVersion = '',
   }) {
+    final safeName = DocxBuilder.xmlEscape(projectName);
+    final safeVersion = DocxBuilder.xmlEscape(version);
+    final safeState = DocxBuilder.xmlEscape(stateLabel);
     final date = generatedDate.isEmpty
         ? DateTime.now().toString().split(' ')[0]
         : generatedDate;
+    final safeDate = DocxBuilder.xmlEscape(date);
+    final safeFlutter = DocxBuilder.xmlEscape(
+      flutterVersion.isEmpty ? 'See environment' : flutterVersion,
+    );
+    final safeDart = DocxBuilder.xmlEscape(
+      dartVersion.isEmpty ? 'See pubspec.yaml' : dartVersion,
+    );
     final featuresXml = features.isEmpty
         ? '<w:p><w:r><w:t>No features detected. Run arcle feature to create features.</w:t></w:r></w:p>'
         : features
-              .map((f) => '<w:p><w:r><w:t>• $f</w:t></w:r></w:p>')
+              .map(
+                (f) =>
+                    '<w:p><w:r><w:t>• ${DocxBuilder.xmlEscape(f)}</w:t></w:r></w:p>',
+              )
               .join('\n    ');
     final depsXml = dependencies.isEmpty
         ? '<w:p><w:r><w:t>Run flutter pub get to install dependencies.</w:t></w:r></w:p>'
         : dependencies
-              .map((d) => '<w:p><w:r><w:t>• $d</w:t></w:r></w:p>')
+              .map(
+                (d) =>
+                    '<w:p><w:r><w:t>• ${DocxBuilder.xmlEscape(d)}</w:t></w:r></w:p>',
+              )
               .join('\n    ');
     final endpointsXml = endpoints.isEmpty
         ? '<w:p><w:r><w:t>No API endpoints configured.</w:t></w:r></w:p>'
         : endpoints
-              .map((e) => '<w:p><w:r><w:t>• $e</w:t></w:r></w:p>')
+              .map(
+                (e) =>
+                    '<w:p><w:r><w:t>• ${DocxBuilder.xmlEscape(e)}</w:t></w:r></w:p>',
+              )
               .join('\n    ');
 
-    // Word 2003 XML format - compatible with modern Word
+    // OOXML word/document.xml packaged into a standard .docx archive via DocxBuilder
     return '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<?mso-application progid="Word.Document"?>
-<w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml"
-  xmlns:v="urn:schemas-microsoft-com:vml"
-  xmlns:w10="urn:schemas-microsoft-com:office:word"
-  xmlns:sl="http://schemas.microsoft.com/schemaLibrary/2003/core"
-  xmlns:aml="http://schemas.microsoft.com/aml/2001/core"
-  xmlns:wx="http://schemas.microsoft.com/office/word/2003/auxHint"
-  xmlns:o="urn:schemas-microsoft-com:office:office"
-  xmlns:dt="uuid:C2F41010-65B3-11d1-A29F-00AA00C14882"
-  w:macrosPresent="no" w:embeddedObjPresent="no" w:ocxPresent="no"
-  xml:space="preserve">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
     <!-- COVER PAGE -->
     <w:p>
@@ -87,7 +100,7 @@ class DocsTemplates {
           <w:sz w:val="72"/>
           <w:color w:val="1a73e8"/>
         </w:rPr>
-        <w:t>$projectName</w:t>
+        <w:t>$safeName</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -117,7 +130,7 @@ class DocsTemplates {
         <w:rPr>
           <w:sz w:val="28"/>
         </w:rPr>
-        <w:t>Version $version</w:t>
+        <w:t>Version $safeVersion</w:t>
       </w:r>
     </w:p>
     <w:p/>
@@ -135,7 +148,7 @@ class DocsTemplates {
           <w:sz w:val="24"/>
           <w:color w:val="666666"/>
         </w:rPr>
-        <w:t>Generated: $date</w:t>
+        <w:t>Generated: $safeDate</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -209,7 +222,7 @@ class DocsTemplates {
       </w:r>
     </w:p>
     <w:p>
-      <w:r><w:t>This document provides comprehensive technical documentation for the $projectName mobile application. It serves as the primary reference for developers, QA engineers, project managers, and stakeholders involved in the development, testing, and deployment of this application.</w:t></w:r>
+      <w:r><w:t>This document provides comprehensive technical documentation for the $safeName mobile application. It serves as the primary reference for developers, QA engineers, project managers, and stakeholders involved in the development, testing, and deployment of this application.</w:t></w:r>
     </w:p>
     <w:p/>
     <w:p>
@@ -218,7 +231,7 @@ class DocsTemplates {
     </w:p>
     <w:p><w:r><w:t>• Built with Flutter for cross-platform mobile development (iOS &amp; Android)</w:t></w:r></w:p>
     <w:p><w:r><w:t>• Implements Clean Architecture for maintainability and testability</w:t></w:r></w:p>
-    <w:p><w:r><w:t>• Uses $stateLabel for state management</w:t></w:r></w:p>
+    <w:p><w:r><w:t>• Uses $safeState for state management</w:t></w:r></w:p>
     <w:p><w:r><w:t>• Generated and scaffolded using ARCLE CLI</w:t></w:r></w:p>
     <w:p/>
     
@@ -262,15 +275,15 @@ class DocsTemplates {
       </w:tr>
       <w:tr>
         <w:tc><w:p><w:r><w:t>Project Name</w:t></w:r></w:p></w:tc>
-        <w:tc><w:p><w:r><w:t>$projectName</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>$safeName</w:t></w:r></w:p></w:tc>
       </w:tr>
       <w:tr>
         <w:tc><w:p><w:r><w:t>Version</w:t></w:r></w:p></w:tc>
-        <w:tc><w:p><w:r><w:t>$version</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>$safeVersion</w:t></w:r></w:p></w:tc>
       </w:tr>
       <w:tr>
         <w:tc><w:p><w:r><w:t>State Management</w:t></w:r></w:p></w:tc>
-        <w:tc><w:p><w:r><w:t>$stateLabel</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>$safeState</w:t></w:r></w:p></w:tc>
       </w:tr>
       <w:tr>
         <w:tc><w:p><w:r><w:t>Architecture Pattern</w:t></w:r></w:p></w:tc>
@@ -278,11 +291,11 @@ class DocsTemplates {
       </w:tr>
       <w:tr>
         <w:tc><w:p><w:r><w:t>Flutter Version</w:t></w:r></w:p></w:tc>
-        <w:tc><w:p><w:r><w:t>${flutterVersion.isEmpty ? 'See environment' : flutterVersion}</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>$safeFlutter</w:t></w:r></w:p></w:tc>
       </w:tr>
       <w:tr>
         <w:tc><w:p><w:r><w:t>Dart SDK</w:t></w:r></w:p></w:tc>
-        <w:tc><w:p><w:r><w:t>${dartVersion.isEmpty ? 'See pubspec.yaml' : dartVersion}</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>$safeDart</w:t></w:r></w:p></w:tc>
       </w:tr>
       <w:tr>
         <w:tc><w:p><w:r><w:t>Target Platforms</w:t></w:r></w:p></w:tc>
@@ -317,7 +330,7 @@ class DocsTemplates {
     <w:p/>
     <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Presentation Layer</w:t></w:r></w:p>
     <w:p><w:r><w:t>• UI Screens and Widgets</w:t></w:r></w:p>
-    <w:p><w:r><w:t>• State Management ($stateLabel)</w:t></w:r></w:p>
+    <w:p><w:r><w:t>• State Management ($safeState)</w:t></w:r></w:p>
     <w:p><w:r><w:t>• View Models / Controllers / Blocs</w:t></w:r></w:p>
     <w:p/>
     <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Domain Layer</w:t></w:r></w:p>
@@ -884,7 +897,7 @@ class DocsTemplates {
     <w:p/>
     <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Build Errors</w:t></w:r></w:p>
     <w:p><w:r><w:t>• Run: flutter clean &amp;&amp; flutter pub get</w:t></w:r></w:p>
-    <w:p><w:r><w:t>• Regenerate code: dart run build_runner build --delete-conflicting-outputs</w:t></w:r></w:p>
+    <w:p><w:r><w:t>• Regenerate code: dart run build_runner build --force-jit</w:t></w:r></w:p>
     <w:p/>
     <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>DI Not Working</w:t></w:r></w:p>
     <w:p><w:r><w:t>• Ensure @injectable annotation on classes</w:t></w:r></w:p>
@@ -924,12 +937,41 @@ class DocsTemplates {
           <w:color w:val="999999"/>
           <w:sz w:val="20"/>
         </w:rPr>
-        <w:t>Generated by ARCLE CLI | $date</w:t>
+        <w:t>Generated by ARCLE CLI | $safeDate</w:t>
       </w:r>
     </w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
   </w:body>
-</w:wordDocument>
+</w:document>
 ''';
+  }
+
+  /// Generates a compressed binary OOXML `.docx` ZIP package.
+  static Uint8List projectDocxBytes({
+    required String projectName,
+    required String version,
+    required String stateLabel,
+    String description = '',
+    List<String> features = const [],
+    List<String> dependencies = const [],
+    List<String> endpoints = const [],
+    String generatedDate = '',
+    String flutterVersion = '',
+    String dartVersion = '',
+  }) {
+    final documentXml = projectDocWord(
+      projectName: projectName,
+      version: version,
+      stateLabel: stateLabel,
+      description: description,
+      features: features,
+      dependencies: dependencies,
+      endpoints: endpoints,
+      generatedDate: generatedDate,
+      flutterVersion: flutterVersion,
+      dartVersion: dartVersion,
+    );
+    return DocxBuilder.buildDocxBytes(documentXml);
   }
 
   static String projectDocLatex({
@@ -1345,7 +1387,7 @@ Tech Lead & \_\_\_\_\_\_\_\_ & \_\_\_\_\_\_\_\_ & \_\_/\_\_/\_\_\_\_ \\
 \textbf{Build Errors}
 \begin{itemize}
   \item Run: \texttt{flutter clean \&\& flutter pub get}
-  \item Regenerate code: \texttt{dart run build\_runner build --delete-conflicting-outputs}
+  \item Regenerate code: \texttt{dart run build\_runner build --force-jit}
 \end{itemize}
 
 \textbf{DI Not Working}
@@ -1679,7 +1721,7 @@ flutter test --coverage
 
 ### Build Errors
 - Run: `flutter clean && flutter pub get`
-- Regenerate code: `dart run build_runner build --delete-conflicting-outputs`
+- Regenerate code: `dart run build_runner build --force-jit`
 
 ### DI Not Working
 - Ensure `@injectable` annotation on classes

@@ -99,6 +99,7 @@ class LocalizationTemplates {
 
   static String _placeholderJson() => '''
 {
+  "welcome": "Welcome",
   "login_title": "Login",
   "login_hint": "Use your credentials to continue.",
   "email": "Email",
@@ -107,9 +108,15 @@ class LocalizationTemplates {
   "settings": "Settings",
   "user_list": "User List",
   "retry": "Retry",
+  "no_data": "No data available",
   "theme": "Theme",
   "dark_mode": "Dark mode",
-  "language": "Language"
+  "language": "Language",
+  "session_info": "Session Info",
+  "logout": "Logout",
+  "logout_confirm": "Are you sure you want to log out?",
+  "cancel": "Cancel",
+  "close": "Close"
 }
 ''';
 
@@ -153,7 +160,7 @@ class AppLocalizations {
     return Localizations.of(context, AppLocalizations);
   }
 
-  late Map<String, String> _localizedStrings;
+  Map<String, String> _localizedStrings = const {};
 
   Future<void> load() async {
     final jsonString = await rootBundle
@@ -224,9 +231,15 @@ class Language extends Translations {
           'settings': 'Settings',
           'user_list': 'User List',
           'retry': 'Retry',
+          'no_data': 'No data available',
           'theme': 'Theme',
           'dark_mode': 'Dark mode',
           'language': 'Language',
+          'session_info': 'Session Info',
+          'logout': 'Logout',
+          'logout_confirm': 'Are you sure you want to log out?',
+          'cancel': 'Cancel',
+          'close': 'Close',
           // arcle:keys_$langCode
         },
       };
@@ -242,6 +255,7 @@ class Language extends Translations {
 
   static String enJson() => '''
 {
+  "welcome": "Welcome",
   "login_title": "Login",
   "login_hint": "Use your demo credentials to continue.",
   "email": "Email",
@@ -250,14 +264,21 @@ class Language extends Translations {
   "settings": "Settings",
   "user_list": "User List",
   "retry": "Retry",
+  "no_data": "No data available",
   "theme": "Theme",
   "dark_mode": "Dark mode",
-  "language": "Language"
+  "language": "Language",
+  "session_info": "Session Info",
+  "logout": "Logout",
+  "logout_confirm": "Are you sure you want to log out?",
+  "cancel": "Cancel",
+  "close": "Close"
 }
 ''';
 
   static String bnJson() => '''
 {
+  "welcome": "স্বাগতম",
   "login_title": "লগইন",
   "login_hint": "ডেমো ক্রেডেনশিয়াল দিয়ে চালিয়ে যান।",
   "email": "ইমেইল",
@@ -266,9 +287,15 @@ class Language extends Translations {
   "settings": "সেটিংস",
   "user_list": "ইউজার লিস্ট",
   "retry": "আবার চেষ্টা করুন",
+  "no_data": "কোনো ডেটা পাওয়া যায়নি",
   "theme": "থিম",
   "dark_mode": "ডার্ক মোড",
-  "language": "ভাষা"
+  "language": "ভাষা",
+  "session_info": "সেশন তথ্য",
+  "logout": "লগআউট",
+  "logout_confirm": "আপনি কি লগআউট করতে নিশ্চিত?",
+  "cancel": "বাতিল",
+  "close": "বন্ধ করুন"
 }
 ''';
 
@@ -288,13 +315,19 @@ class Language extends Translations {
           'settings': 'Settings',
           'user_list': 'User List',
           'retry': 'Retry',
+          'no_data': 'No data available',
           'theme': 'Theme',
           'dark_mode': 'Dark mode',
           'language': 'Language',
+          'session_info': 'Session Info',
+          'logout': 'Logout',
+          'logout_confirm': 'Are you sure you want to log out?',
+          'cancel': 'Cancel',
+          'close': 'Close',
           // arcle:keys_en
         },
         'bn_BD': {
-          'welcome': 'সবগতম',
+          'welcome': 'স্বাগতম',
           'login_title': 'লগইন',
           'login_hint': 'ডেমো ক্রেডেনশিয়াল দিয়ে চালিয়ে যান।',
           'email': 'ইমেইল',
@@ -303,9 +336,15 @@ class Language extends Translations {
           'settings': 'সেটিংস',
           'user_list': 'ইউজার লিস্ট',
           'retry': 'আবার চেষ্টা করুন',
+          'no_data': 'কোনো ডেটা পাওয়া যায়নি',
           'theme': 'থিম',
           'dark_mode': 'ডার্ক মোড',
           'language': 'ভাষা',
+          'session_info': 'সেশন তথ্য',
+          'logout': 'লগআউট',
+          'logout_confirm': 'আপনি কি লগআউট করতে নিশ্চিত?',
+          'cancel': 'বাতিল',
+          'close': 'বন্ধ করুন',
           // arcle:keys_bn
         },
       };
@@ -353,7 +392,7 @@ class AppLocalizations {
     return Localizations.of(context, AppLocalizations);
   }
 
-  late Map<String, String> _localizedStrings;
+  Map<String, String> _localizedStrings = const {};
 
   Future<void> load() async {
     final jsonString = await rootBundle

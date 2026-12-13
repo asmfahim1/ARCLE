@@ -25,7 +25,13 @@ class HistoryWriter {
       file.parent.createSync(recursive: true);
       file.writeAsStringSync(ProjectDocsTemplates.rootHistory('my_app'));
     }
-    _insertRow(file, '| ${_today(at)} | $agent | $feature | $summary |');
+    final safeSummary = _escapeCell(summary);
+    final safeAgent = _escapeCell(agent);
+    final safeFeature = _escapeCell(feature);
+    _insertRow(
+      file,
+      '| ${_today(at)} | $safeAgent | $safeFeature | $safeSummary |',
+    );
     return true;
   }
 
@@ -46,7 +52,9 @@ class HistoryWriter {
       file.parent.createSync(recursive: true);
       file.writeAsStringSync(ProjectDocsTemplates.featureHistory(feature));
     }
-    _insertRow(file, '| ${_today(at)} | $agent | $summary |');
+    final safeSummary = _escapeCell(summary);
+    final safeAgent = _escapeCell(agent);
+    _insertRow(file, '| ${_today(at)} | $safeAgent | $safeSummary |');
     return true;
   }
 
@@ -62,6 +70,9 @@ class HistoryWriter {
     }
     file.writeAsStringSync(lines.join('\n'));
   }
+
+  static String _escapeCell(String value) =>
+      value.replaceAll('|', r'\|').replaceAll('\n', ' ').trim();
 
   static String _today(DateTime? at) {
     final now = at ?? DateTime.now();

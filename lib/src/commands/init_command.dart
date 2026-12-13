@@ -97,6 +97,11 @@ class InitCommand {
     ui.info(
       'Your project is now organized with data/domain/presentation layers.',
     );
+    if (cmd['force'] != true) {
+      ui.info(
+        'If lib/main.dart was kept unchanged, update it to call bootstrap() from package:<your_app>/bootstrap.dart (or re-run with --force).',
+      );
+    }
     ui.info('✅ Android: Gradle configured (SDK 21-35, desugaring enabled)');
     ui.info(
       '✅ iOS: Podfile configured (deployment target 13.0+), Info.plist ready',

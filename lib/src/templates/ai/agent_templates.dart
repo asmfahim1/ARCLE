@@ -14,7 +14,7 @@ state_management:
   type: ${state.id}   # bloc | getx | riverpod
 
 routing:
-  type: go_router
+  type: navigator
 
 localization:
   enabled: true
@@ -177,7 +177,7 @@ $stateSpecificRules
 
 Before designing or building ANY UI screen, form, card, or component:
 1. **Investigate ARCLE Core Elements First**: You MUST inspect `lib/core/` to see what ARCLE provides before writing custom widgets or screen markup from scratch:
-   - `lib/core/common_widgets/`: `CommonButton`, `CommonTextField`, `CommonDropdown`, `CommonCheckbox`, `CommonLoader` (circular & shimmer), `CommonImageContainer`, `CommonAppBar`, `CommonBottomSheet`, `CommonDialog`, `CommonSnackbar`, `PaginatedListView`, and `SvgIcon`.
+   - `lib/core/common_widgets/`: `CommonButton`, `CommonTextField`, `CommonDropdown`, `CommonCheckbox`, `CommonLoader` (circular & shimmer), `CommonImageContainer`, `CommonAppBar`, `CommonBottomSheet`, `CommonDialog`, `CommonSnackBar`, `PaginatedListView`, and `SvgIcon`.
    - `lib/core/theme_manager/`: `AppColors` (semantic & dynamic theme helpers), `Dimensions` (responsive sizing & spacing), and `AppTheme`.
    - `lib/core/localization/`: Localization extension (`context.tr('key')` / `AppLocalizations`) and JSON translation keys.
    - `lib/core/utils/`: `AppValidators` for form validation, `AppDialogs` for user feedback, helpers, and formatters.
@@ -255,7 +255,7 @@ These rules apply to ALL code written in this project, including AI-generated co
 - ❌ No API keys, tokens, passwords, or secrets in source code
 - ❌ No secrets in comments
 - ✅ Use environment configuration via `lib/core/env/` for all environment-specific values
-- ✅ Use `flutter_secure_storage` or `shared_preferences` with encryption for sensitive local data
+- ✅ Use `flutter_secure_storage` (`SessionManager`) for sensitive tokens/secrets and `PrefManager` for non-sensitive preferences
 
 ## Token Handling
 
@@ -347,7 +347,7 @@ agents:
       case StateManagement.getx:
         return 'controller/';
       case StateManagement.riverpod:
-        return 'provider/';
+        return 'providers/';
     }
   }
 
@@ -377,11 +377,11 @@ agents:
 - Use `Get.lazyPut` for controller registration
 - Reactive state via `.obs` variables''';
       case StateManagement.riverpod:
-        return '''- Each feature has a `<Feature>Provider` or `<Feature>Notifier`
-- Providers live in `presentation/provider/`
-- Providers call use cases, never repositories directly
+        return '''- Each feature has a `<Feature>Notifier` and provider
+- Providers live in `presentation/providers/`
+- Notifiers call use cases, never repositories directly
 - Use `ref.read` in event handlers, `ref.watch` in build methods
-- State classes extend `Equatable` for comparison''';
+- State classes implement value equality for comparison''';
     }
   }
 
@@ -400,11 +400,115 @@ agents:
 - Use `Obx(()=> ...)` or `GetX<Controller>` for reactive widgets
 - Controller files go in `presentation/controller/`''';
       case StateManagement.riverpod:
-        return '''- Use `StateNotifierProvider` or `AsyncNotifierProvider` for async state
-- Keep providers small and focused on one responsibility
+        return '''- Use `NotifierProvider` or `AsyncNotifierProvider` for async state (Riverpod 3+)
+- Keep notifiers small and focused on one responsibility
 - Use `ref.watch` in `build()`, `ref.read` in callbacks
 - Override providers in tests for clean unit testing
-- Provider files go in `presentation/provider/`''';
+- Provider files go in `presentation/providers/`''';
     }
   }
+
+  // ── Shared agent instruction sections ────────────────────────────────────
+
+  static String sharedTaskPlanningSection(int section) =>
+      '''
+## $section. Task Planning
+
+- Identify the task goal, scope, acceptance criteria, dependencies, and material risks.
+- Record any supplied Jira or task ID; never invent task IDs or claim unperformed actions.
+- Plan before implementation: scale planning depth to task complexity (Small, Normal, Complex).
+- Update the plan if the implementation reveals scope or architectural changes.
+- Resume from verified state when continuing work across sessions or agents.''';
+
+  static String sharedUiDesignSection(int section) =>
+      '''
+## $section. UI & Design System — Mandatory Core Element Reuse
+
+Before designing or building ANY UI screen, form, card, or component:
+1. **Investigate ARCLE Core Elements First**: You MUST inspect `lib/core/` to see what ARCLE provides before writing custom widgets or screen markup from scratch:
+   - `lib/core/common_widgets/`: `CommonButton`, `CommonTextField`, `CommonDropdown`, `CommonCheckbox`, `CommonLoader` (circular & shimmer), `CommonImageContainer`, `CommonAppBar`, `CommonBottomSheet`, `CommonDialog`, `CommonSnackBar`, `PaginatedListView`, and `SvgIcon`.
+   - `lib/core/theme_manager/`: `AppColors` (semantic & dynamic theme helpers), `Dimensions` (responsive sizing & spacing), and `AppTheme`.
+   - `lib/core/localization/`: Localization extension (`context.tr('key')` / `AppLocalizations`) and JSON translation keys.
+   - `lib/core/utils/`: `AppValidators` for form validation, `AppDialogs` for user feedback, helpers, and formatters.
+   - `lib/core/services/`: `PrefManager` and `SessionManager` for persistence and session state.
+2. **Reuse Before Creating (Example: Forms & Screens)**:
+   - When asked to create a screen (such as a login screen with dropdown, textfields, remember-me checkbox, and login button), you MUST check `lib/core/common_widgets/` first and use `CommonDropdown`, `CommonTextField`, `CommonCheckbox`, `CommonButton`, and `CommonLoader` instead of writing raw `DropdownButton`, `TextField`, `Checkbox`, `ElevatedButton`, or creating custom one-offs.
+   - If existing core elements can fulfill the design requirement, ALWAYS use them.
+3. **Permission Gate for New External Packages**:
+   - If the developer's design requirement genuinely cannot be fulfilled by ARCLE's existing core elements and requires a third-party package or new library:
+     - DO NOT unilaterally add dependencies to `pubspec.yaml`.
+     - You MUST ask the developer for explicit permission first, explaining why the package is needed and confirming it is secure, well-maintained, and minimal.
+     - Only after the developer grants permission may you import the package and proceed with the commanded design.
+4. **Dimensions & Theme Tokens**:
+   - ALWAYS use `Dimensions` (`Dimensions.height()`, `Dimensions.width()`, `Dimensions.radius()`, `Dimensions.font()`, `Dimensions.allPadding()`, etc.) for all measurements, margins, padding, and font sizes. NEVER hardcode raw numeric pixel values.
+   - ALWAYS use `AppColors` and dynamic theme helpers (`AppColors.primary(context)`, `AppColors.surface(context)`, etc.). Never scatter hardcoded Color values across widgets.
+5. **Figma & Visual References**: Match layout, dimensions, typography, spacing, colors, and component states. Compare results against references and disclose any unresolved differences. Never claim pixel-perfect accuracy without actual comparison.''';
+
+  static String sharedCleanArchSection(int section, StateManagement state) =>
+      '''
+## $section. Clean Architecture Standards
+
+- Strictly enforce layer boundaries: `Presentation → Domain ← Data`.
+- **Data Layer**: Models (`_model.dart`), sources (`_remote_source.dart`), and repository implementations (`_repository_impl.dart`). Can only depend on Domain interfaces. Must NEVER import Presentation.
+- **Domain Layer**: Pure Dart only. Entities (`_entity.dart`), repository interfaces (`_repository.dart`), use cases (`_usecase.dart`). Must NEVER depend on Data or Presentation layers.
+- **Presentation Layer**: Pages, widgets, and state holders (${state.label}). Can only depend on Domain use cases. Must NEVER import Data layer directly.
+- **Screen Componentization**: Keep `_screen.dart` files thin and declarative. Compose named sub-widgets in `build()`; extract sub-widgets to `presentation/widgets/`, enums/constants to `presentation/resources/`, and non-trivial UI logic to controllers.
+- Use focused use cases for distinct business operations. Separate screen-level controllers/blocs/providers when independent lifecycles justify it.
+- Keep API response models separate from domain entities.
+- Follow existing dependency injection, routing, repository, mapping, and error-handling conventions.''';
+
+  static String sharedCodingSecuritySection(int section) =>
+      '''
+## $section. Coding & Security Standards
+
+- Use the project `Logger` utility — NEVER use `print()`.
+- Use `const` constructors wherever possible, `final` for immutable bindings, and single quotes for strings.
+- Use `package:` imports everywhere; never use relative `../` imports across features.
+- NEVER hardcode API keys, secrets, tokens, or credentials in source code or logs.
+- Store tokens exclusively in `SessionManager`.
+- Validate user inputs using `AppValidators`.
+- Make the smallest complete change that satisfies the acceptance criteria.''';
+
+  static String sharedVerificationSection(int section) =>
+      '''
+## $section. Verification
+
+Before declaring any task complete:
+- Run formatting: `dart format .`
+- Run static analysis: `flutter analyze`
+- Run unit and widget tests: `flutter test`
+- Report each check as `PASS`, `FAIL`, `SKIPPED`, or `NOT RUN` with actual results. Never claim a check passed without executing it.
+- Review the final Git diff (`git diff`) for unintended changes or generated-file churn.''';
+
+  static String sharedWorkTrackingSection(int section, String agentId) =>
+      '''
+## $section. Work Tracking & History
+
+After finishing any unit of work (feature, fix, refactor):
+```bash
+arcle history add --summary "<what changed>" --agent $agentId
+# or for a feature-scoped change:
+arcle history add --feature <feature_name> --summary "<what changed>" --agent $agentId
+```
+- Record actual timestamps and duration only when reliable timing is available.
+- Never invent timestamps, duration, or token usage metrics.
+- Keep `docs/PLAN.md` and `docs/HISTORY.md` updated.''';
+
+  static String sharedSwitchingSection(int section, String peerAgents) =>
+      '''
+## $section. Agent Switching & Continuation
+
+- When continuing work started by another agent ($peerAgents), inspect the active plan, recent history entries, Git status, and remaining acceptance criteria before resuming.
+- Resume from the verified state rather than repeating already resolved investigations.''';
+
+  static String sharedCompletionReportSection(int section) =>
+      '''
+## $section. Completion Report
+
+Concisely report:
+1. What changed and affected files
+2. Decisions and reusable findings
+3. Verification results (`PASS`/`FAIL`/`SKIPPED`/`NOT RUN`)
+4. Plan, history, and documentation files updated
+5. Any remaining risks, blockers, or unverified runtime behavior''';
 }

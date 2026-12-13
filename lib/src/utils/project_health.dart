@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../state_management.dart';
+import 'process_runner.dart';
 
 enum ProjectIssueSeverity { error, warning, info }
 
@@ -38,6 +39,10 @@ class ProjectHealthReport {
 }
 
 class ProjectHealthValidator {
+  ProjectHealthValidator({ProcessRunner? processRunner})
+    : _processRunner = processRunner ?? const SystemProcessRunner();
+
+  final ProcessRunner _processRunner;
   Future<ProjectHealthReport> validate({
     required Directory targetDir,
     StateManagement? explicitState,
@@ -161,7 +166,9 @@ class ProjectHealthValidator {
 
     Future<void> checkTool(String tool) async {
       try {
-        final result = await Process.run(tool, ['--version'], runInShell: true);
+        final result = await _processRunner.run(tool, [
+          '--version',
+        ], runInShell: true);
         if (result.exitCode != 0) {
           issues.add(
             ProjectHealthIssue(
@@ -228,6 +235,7 @@ class ProjectHealthValidator {
     final requiredDependencies = <String>[
       networkDep,
       'shared_preferences',
+      'flutter_secure_storage',
       'permission_handler',
       'dartz',
       'flutter_local_notifications',

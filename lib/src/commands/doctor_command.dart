@@ -175,19 +175,22 @@ class DoctorCommand {
     );
 
     ui.section('Applying Safe Fixes');
-    generator.updateDependencies(targetDir);
-    actions += 1;
+    if (generator.updateDependencies(targetDir)) {
+      actions += 1;
+    }
 
-    _writeConfig(targetDir, state, network, force, ui);
-    actions += 1;
+    if (_writeConfig(targetDir, state, network, force, ui)) {
+      actions += 1;
+    }
 
-    await generator.scaffoldDi(targetDir);
-    actions += 1;
+    if (await generator.scaffoldDi(targetDir) > 0) {
+      actions += 1;
+    }
 
     return actions;
   }
 
-  void _writeConfig(
+  bool _writeConfig(
     Directory targetDir,
     StateManagement state,
     NetworkClient network,
@@ -200,7 +203,7 @@ class DoctorCommand {
     if (file.existsSync() && !force) {
       final existing = ArcleConfig.readFrom(targetDir);
       if (existing != null) {
-        return;
+        return false;
       }
     }
 
@@ -211,6 +214,7 @@ class DoctorCommand {
     ).toYaml();
     file.writeAsStringSync(config);
     ui.itemUpdated(ArcleConfig.filename);
+    return true;
   }
 
   String _usage() {

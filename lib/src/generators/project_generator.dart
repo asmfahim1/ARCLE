@@ -10,7 +10,10 @@ import '../templates/project_docs_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/console.dart';
+import '../utils/dart_import_normalizer.dart';
 import '../utils/file_writer.dart';
+import '../utils/process_runner.dart';
+import '../utils/pubspec_editor.dart';
 import 'state/state_project_files.dart';
 
 class ProjectGenerator {
@@ -24,6 +27,7 @@ class ProjectGenerator {
     this.overwriteMain = false,
     this.overwriteWidgetTest = false,
     this.overwriteAnalysisOptions = false,
+    this.processRunner = const SystemProcessRunner(),
   });
 
   final CliUi ui;
@@ -35,17 +39,18 @@ class ProjectGenerator {
   final bool overwriteMain;
   final bool overwriteWidgetTest;
   final bool overwriteAnalysisOptions;
+  final ProcessRunner processRunner;
 
   /// Dart package name used in `package:` imports. Prefers the `name:` from the
   /// target pubspec.yaml (always valid), then the given project name.
   String _resolvePackageName(Directory targetDir) {
     final pubspec = File(_join(targetDir.path, 'pubspec.yaml'));
     if (pubspec.existsSync()) {
-      final match = RegExp(
-        r'^name\s*:\s*([A-Za-z0-9_]+)\s*$',
-        multiLine: true,
-      ).firstMatch(pubspec.readAsStringSync());
-      if (match != null) return match.group(1)!;
+      final resolved = PubspecEditor.readValue(
+        pubspec.readAsStringSync(),
+        'name',
+      );
+      if (resolved != null && resolved.isNotEmpty) return resolved;
     }
     return projectName.isEmpty ? 'my_app' : projectName;
   }
@@ -63,7 +68,7 @@ class ProjectGenerator {
       args.addAll(['--org', org]);
     }
 
-    final result = await Process.run(
+    final result = await processRunner.run(
       'flutter',
       args,
       workingDirectory: baseDir.path,
@@ -90,7 +95,7 @@ class ProjectGenerator {
 
   Future<int> pubGet(Directory targetDir) async {
     ui.step('DEPS    ', 'Installing dependencies...');
-    final result = await Process.run(
+    final result = await processRunner.run(
       'flutter',
       ['pub', 'get'],
       workingDirectory: targetDir.path,
@@ -115,9 +120,9 @@ class ProjectGenerator {
 
   Future<int> buildRunner(Directory targetDir) async {
     ui.step('CODEGEN', 'Running code generation...');
-    final process = await Process.start(
+    final process = await processRunner.start(
       'dart',
-      ['run', 'build_runner', 'build', '--delete-conflicting-outputs'],
+      ['run', 'build_runner', 'build', '--force-jit'],
       workingDirectory: targetDir.path,
       runInShell: true,
     );
@@ -225,51 +230,63 @@ class ProjectGenerator {
     ui.success('🏗️  Architecture scaffold complete!');
   }
 
-  void updateDependencies(Directory targetDir) {
-    _updatePubspec(targetDir);
-    _updateDevDependencies(targetDir);
+  /// Runs `dart format` on generated `lib` and `test` directories when `dart`
+  /// is available so freshly created projects pass format checks cleanly.
+  Future<void> formatProject(Directory targetDir) {
+    return DartImportNormalizer.formatProjectDir(processRunner, targetDir);
   }
 
-  Future<void> scaffoldDi(Directory targetDir) async {
+  bool updateDependencies(Directory targetDir) {
+    final depsChanged = _updatePubspec(targetDir);
+    final devDepsChanged = _updateDevDependencies(targetDir);
+    return depsChanged || devDepsChanged;
+  }
+
+  Future<int> scaffoldDi(Directory targetDir) async {
     ui.step('DI      ', 'Updating dependency injection files...');
     console.line('');
+    final packageName = _resolvePackageName(targetDir);
+    var writtenCount = 0;
     final writer = FileWriter(
       force: force,
-      onWrite: (path) => ui.itemUpdated(path),
+      onWrite: (path) {
+        writtenCount += 1;
+        ui.itemUpdated(path);
+      },
       onSkip: (_) {},
     );
 
-    writer.write(
-      targetDir,
-      'lib/core/di/app_di.dart',
-      DiTemplates.di(state, network),
-    );
-    if (state == StateManagement.riverpod) {
-      writer.write(
+    void writeDiFile(String relativePath, String content) {
+      final normalized = _normalizeDartFile(
+        relativePath,
+        content,
+        packageName,
         targetDir,
+      );
+      writer.write(targetDir, relativePath, normalized);
+    }
+
+    writeDiFile('lib/core/di/app_di.dart', DiTemplates.di(state, network));
+    if (state == StateManagement.riverpod) {
+      writeDiFile(
         'lib/core/di/providers.dart',
         DiTemplates.riverpodProviders(),
       );
     }
     if (state == StateManagement.bloc) {
-      writer.write(
-        targetDir,
-        'lib/core/di/injection.dart',
-        DiTemplates.blocInjection(),
-      );
-      writer.write(
-        targetDir,
+      writeDiFile('lib/core/di/injection.dart', DiTemplates.blocInjection());
+      writeDiFile(
         'lib/core/di/injectable_module.dart',
         DiTemplates.blocInjectableModule(),
       );
-      writer.write(
-        targetDir,
+      writeDiFile(
         'lib/core/di/injection.config.dart',
         DiTemplates.blocInjectionConfig(network),
       );
     }
     console.line('');
     ui.success('DI files updated.');
+    return writtenCount;
   }
 
   Map<String, String> _buildFiles(Directory targetDir) {
@@ -288,7 +305,30 @@ class ProjectGenerator {
       'docs/HISTORY.md',
       () => ProjectDocsTemplates.rootHistory(docsName),
     );
-    return files;
+    return {
+      for (final entry in files.entries)
+        entry.key: _normalizeDartFile(
+          entry.key,
+          entry.value,
+          packageName,
+          targetDir,
+        ),
+    };
+  }
+
+  String _normalizeDartFile(
+    String relativePath,
+    String content,
+    String packageName,
+    Directory projectDir,
+  ) {
+    if (!relativePath.endsWith('.dart')) return content;
+    return DartImportNormalizer.normalizeContent(
+      content,
+      relativeFilePath: relativePath,
+      packageName: packageName,
+      projectDir: projectDir,
+    );
   }
 
   void _writeConfig(Directory base) {
@@ -305,54 +345,70 @@ class ProjectGenerator {
     ui.itemCreated(ArcleConfig.filename);
   }
 
-  void _updatePubspec(Directory base) {
+  bool _updatePubspec(Directory base) {
     final pubspecFile = File(_join(base.path, 'pubspec.yaml'));
     if (!pubspecFile.existsSync()) {
       ui.warn('pubspec.yaml not found; skipping dependency update.');
-      return;
+      return false;
     }
 
     final content = pubspecFile.readAsStringSync();
     if (!content.contains('dependencies:')) {
       ui.warn('pubspec.yaml has no dependencies section; skipping.');
-      return;
+      return false;
     }
 
     var updated = content;
     for (final dep in _dependencies()) {
-      updated = _addDependency(updated, dep.name, dep.version);
+      updated = dep.version == 'sdk:flutter'
+          ? PubspecEditor.addSdkDependency(updated, dep.name)
+          : PubspecEditor.addDependency(updated, dep.name, dep.version);
     }
-    updated = _ensureAssets(updated);
+    updated = PubspecEditor.ensureAssets(updated, const [
+      'assets/images/',
+      'assets/icons/',
+      'assets/langs/',
+    ]);
 
     if (updated == content) {
       ui.info('Dependencies already present.');
-      return;
+      return false;
     }
 
     pubspecFile.writeAsStringSync(updated);
     ui.itemUpdated('pubspec.yaml dependencies');
+    return true;
   }
 
-  void _updateDevDependencies(Directory base) {
-    if (state != StateManagement.bloc) return;
+  bool _updateDevDependencies(Directory base) {
+    if (state != StateManagement.bloc) return false;
     final pubspecFile = File(_join(base.path, 'pubspec.yaml'));
     if (!pubspecFile.existsSync()) {
-      return;
+      return false;
     }
     final content = pubspecFile.readAsStringSync();
     if (!content.contains('dev_dependencies:')) {
-      return;
+      return false;
     }
 
     var updated = content;
-    updated = _addDevDependency(updated, 'build_runner', 'any');
-    updated = _addDevDependency(updated, 'injectable_generator', 'any');
+    updated = PubspecEditor.addDevDependency(
+      updated,
+      'build_runner',
+      '^2.15.1',
+    );
+    updated = PubspecEditor.addDevDependency(
+      updated,
+      'injectable_generator',
+      '^3.0.2',
+    );
 
     if (updated == content) {
-      return;
+      return false;
     }
     pubspecFile.writeAsStringSync(updated);
     ui.itemUpdated('pubspec.yaml dev_dependencies');
+    return true;
   }
 
   void _updateAndroidGradle(Directory base) {
@@ -1214,83 +1270,40 @@ end
   }
 
   List<_Dependency> _dependencies() {
-    final version = (stateVersion == null || stateVersion!.isEmpty)
-        ? 'any'
+    final overrideVersion = (stateVersion == null || stateVersion!.isEmpty)
+        ? null
         : stateVersion!;
     final deps = <_Dependency>[
       network.isHttp
-          ? _Dependency('http', '^1.6.0')
-          : _Dependency('dio', '^5.4.0'),
-      _Dependency('shared_preferences', '^2.2.2'),
+          ? _Dependency('http', '^1.2.2')
+          : _Dependency('dio', '^5.7.0'),
+      _Dependency('shared_preferences', '^2.3.2'),
+      _Dependency('flutter_secure_storage', '^10.0.0'),
       _Dependency('permission_handler', '^11.3.0'),
       _Dependency('dartz', '^0.10.1'),
       _Dependency('flutter_local_notifications', '18.0.1'),
-      _Dependency('timezone', '^0.9.4'),
-      _Dependency('intl', 'any'),
-      _Dependency('google_fonts', 'any'),
-      _Dependency('flutter_svg', 'any'),
+      _Dependency('timezone', '^0.10.0'),
+      _Dependency('intl', '>=0.19.0 <0.21.0'),
+      _Dependency('google_fonts', '^6.2.1'),
+      _Dependency('flutter_svg', '^2.0.17'),
       _Dependency.sdk('flutter_localizations'),
     ];
     switch (state) {
       case StateManagement.bloc:
-        deps.add(_Dependency('get_it', 'any'));
-        deps.add(_Dependency('injectable', 'any'));
-        deps.add(_Dependency('equatable', 'any'));
-        deps.add(_Dependency('flutter_bloc', version));
+        deps.add(_Dependency('get_it', '^9.0.0'));
+        deps.add(_Dependency('injectable', '^3.0.0'));
+        deps.add(_Dependency('equatable', '^2.0.7'));
+        deps.add(_Dependency('flutter_bloc', overrideVersion ?? '^9.0.0'));
         break;
       case StateManagement.getx:
-        deps.add(_Dependency('get', version));
+        deps.add(_Dependency('get', overrideVersion ?? '^4.6.6'));
         break;
       case StateManagement.riverpod:
-        deps.add(_Dependency('flutter_riverpod', version));
-        deps.add(_Dependency('equatable', 'any'));
+        deps.add(_Dependency('flutter_riverpod', overrideVersion ?? '^3.0.0'));
+        deps.add(_Dependency('equatable', '^2.0.7'));
         break;
     }
     return deps;
-  }
-
-  String _addDependency(String content, String name, String version) {
-    final lines = content.split('\n');
-    final depIndex = lines.indexWhere((line) => line.trim() == 'dependencies:');
-    if (depIndex == -1) return content;
-
-    final already = lines.any((line) => line.trimLeft().startsWith('$name:'));
-    if (already) return content;
-
-    final indent = _detectIndent(lines, depIndex);
-    if (version == 'sdk:flutter') {
-      lines.insert(depIndex + 1, '$indent$name:');
-      lines.insert(depIndex + 2, '$indent  sdk: flutter');
-      return lines.join('\n');
-    }
-    lines.insert(depIndex + 1, '$indent$name: $version');
-    return lines.join('\n');
-  }
-
-  String _addDevDependency(String content, String name, String version) {
-    final lines = content.split('\n');
-    final depIndex = lines.indexWhere(
-      (line) => line.trim() == 'dev_dependencies:',
-    );
-    if (depIndex == -1) return content;
-
-    final already = lines.any((line) => line.trimLeft().startsWith('$name:'));
-    if (already) return content;
-
-    final indent = _detectIndent(lines, depIndex);
-    lines.insert(depIndex + 1, '$indent$name: $version');
-    return lines.join('\n');
-  }
-
-  String _detectIndent(List<String> lines, int depIndex) {
-    for (var i = depIndex + 1; i < lines.length; i++) {
-      final line = lines[i];
-      if (line.trim().isEmpty) continue;
-      final leading = line.length - line.trimLeft().length;
-      if (leading > 0) return line.substring(0, leading);
-      break;
-    }
-    return '  ';
   }
 
   String _join(String base, String relative) {
@@ -1302,105 +1315,13 @@ end
     final pubspecFile = File(_join(base.path, 'pubspec.yaml'));
     if (!pubspecFile.existsSync()) return;
     final content = pubspecFile.readAsStringSync();
-    final patterns = [
-      RegExp(r'''sdk:\s*["']?>=?3\.\d+\.\d+\s*<?\s*\d+\.\d+\.\d+["']?'''),
-      RegExp(r'''sdk:\s*["']?\^3\.\d+\.\d+["']?'''),
-      RegExp(r'''sdk:\s*["']?>=3\.[0-9]+["']?'''),
-    ];
-    var updated = content;
-    for (final pattern in patterns) {
-      if (pattern.hasMatch(updated)) {
-        updated = updated.replaceAll(pattern, 'sdk: ">=3.10.0 <4.0.0"');
-        break;
-      }
-    }
+    final updated = PubspecEditor.updateSdkConstraint(
+      content,
+      '>=3.10.0 <4.0.0',
+    );
     if (updated == content) return;
     pubspecFile.writeAsStringSync(updated);
     ui.itemUpdated('pubspec.yaml (SDK constraint)');
-  }
-
-  String _ensureAssets(String content) {
-    final lines = content.split('\n');
-    final flutterIndex = lines.indexWhere(
-      (line) => line.trim() == 'flutter:' && !line.startsWith(' '),
-    );
-    if (flutterIndex == -1) return content;
-
-    // Remove default commented assets block to avoid misplaced assets
-    final cleaned = <String>[];
-    for (final line in lines) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('# To add assets') ||
-          trimmed == '# assets:' ||
-          trimmed.startsWith('#   - images/')) {
-        continue;
-      }
-      cleaned.add(line);
-    }
-
-    final assetsPaths = ['assets/images/', 'assets/icons/', 'assets/langs/'];
-
-    final updatedLines = <String>[...cleaned];
-    final updatedFlutterIndex = updatedLines.indexWhere(
-      (line) => line.trim() == 'flutter:' && !line.startsWith(' '),
-    );
-    if (updatedFlutterIndex == -1) return content;
-
-    var assetsIndex = -1;
-    for (var i = updatedFlutterIndex + 1; i < updatedLines.length; i++) {
-      final line = updatedLines[i];
-      if (line.isNotEmpty && !line.startsWith(' ')) break;
-      if (line.trimLeft().startsWith('assets:')) {
-        assetsIndex = i;
-        break;
-      }
-    }
-
-    const flutterIndent = '  ';
-    const assetIndent = '    ';
-
-    if (assetsIndex == -1) {
-      var insertIndex = updatedFlutterIndex + 1;
-      for (var i = updatedFlutterIndex + 1; i < updatedLines.length; i++) {
-        final line = updatedLines[i];
-        if (line.isNotEmpty && !line.startsWith(' ')) break;
-        if (line.trimLeft().startsWith('uses-material-design:')) {
-          insertIndex = i + 1;
-          break;
-        }
-      }
-
-      updatedLines.insertAll(insertIndex, [
-        '${flutterIndent}assets:',
-        for (final path in assetsPaths) '$assetIndent- $path',
-      ]);
-      return updatedLines.join('\n');
-    }
-
-    var insertAfter = assetsIndex + 1;
-    for (var i = assetsIndex + 1; i < updatedLines.length; i++) {
-      final line = updatedLines[i];
-      if (line.isNotEmpty && !line.startsWith(' ')) break;
-      if (!line.trimLeft().startsWith('-')) {
-        insertAfter = i;
-        continue;
-      }
-      insertAfter = i + 1;
-    }
-
-    final existing = updatedLines
-        .where((line) => line.trimLeft().startsWith('- '))
-        .map((line) => line.trim().substring(2))
-        .toSet();
-    final toAdd = assetsPaths
-        .where((path) => !existing.contains(path))
-        .toList();
-    if (toAdd.isEmpty) return updatedLines.join('\n');
-
-    updatedLines.insertAll(insertAfter, [
-      for (final path in toAdd) '$assetIndent- $path',
-    ]);
-    return updatedLines.join('\n');
   }
 }
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../state_management.dart';
+import '../utils/dart_import_normalizer.dart';
 
 class RouteUpdater {
   RouteUpdater({required this.stdout, required this.stderr});
@@ -85,6 +86,7 @@ class RouteUpdater {
       );
     }
 
+    content = _normalizeRouterImports(base, content);
     routerFile.writeAsStringSync(content);
     stdout('Updated: lib/core/route_handler/app_router.dart');
   }
@@ -128,8 +130,17 @@ class RouteUpdater {
       content = content.replaceFirst(pageMarker, '$entryLine\n    $pageMarker');
     }
 
+    content = _normalizeRouterImports(base, content);
     routerFile.writeAsStringSync(content);
     stdout('Updated: lib/core/route_handler/app_router.dart');
+  }
+
+  String _normalizeRouterImports(Directory base, String content) {
+    return DartImportNormalizer.normalizeContentWithMarker(
+      content,
+      projectDir: base,
+      relativeFilePath: 'lib/core/route_handler/app_router.dart',
+    );
   }
 
   String _pascalCase(String input) {

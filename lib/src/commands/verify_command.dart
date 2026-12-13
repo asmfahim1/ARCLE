@@ -9,13 +9,16 @@ import '../state_management.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/console.dart';
-import '../utils/state_picker.dart';
+import '../utils/process_runner.dart';
 import '../utils/report_writer.dart';
+import '../utils/state_picker.dart';
 
 class VerifyCommand {
-  VerifyCommand(this.console);
+  VerifyCommand(this.console, {ProcessRunner? processRunner})
+    : _processRunner = processRunner ?? const SystemProcessRunner();
 
   final Console console;
+  final ProcessRunner _processRunner;
 
   static ArgParser parser() {
     return ArgParser()
@@ -115,12 +118,11 @@ class VerifyCommand {
     final report = <String>[];
 
     if (cmd['skip-analyze'] != true) {
-      failed =
-          !await _runStep(ui, 'ANALYZE ', 'flutter', const [
-            'analyze',
-          ], targetDir) ||
-          failed;
-      report.add('Analyze: ${failed ? 'failed' : 'passed'}');
+      final passed = await _runStep(ui, 'ANALYZE ', 'flutter', const [
+        'analyze',
+      ], targetDir);
+      failed = !passed || failed;
+      report.add('Analyze: ${passed ? 'passed' : 'failed'}');
     }
 
     if (cmd['skip-test'] != true) {
@@ -131,45 +133,53 @@ class VerifyCommand {
       if (testArgs == null) {
         ui.warn('No non-boilerplate tests selected; skipping flutter test.');
       } else {
-        failed =
-            !await _runStep(ui, 'TEST    ', 'flutter', testArgs, targetDir) ||
-            failed;
-        report.add('Tests: ${failed ? 'failed' : 'passed'}');
+        final passed = await _runStep(
+          ui,
+          'TEST    ',
+          'flutter',
+          testArgs,
+          targetDir,
+        );
+        failed = !passed || failed;
+        report.add('Tests: ${passed ? 'passed' : 'failed'}');
       }
     }
 
     if (state == StateManagement.bloc && cmd['skip-codegen'] != true) {
-      failed =
-          !await _runStep(ui, 'CODEGEN ', 'dart', const [
-            'run',
-            'build_runner',
-            'build',
-            '--delete-conflicting-outputs',
-          ], targetDir) ||
-          failed;
-      report.add('Code generation: ${failed ? 'failed' : 'passed'}');
+      final passed = await _runStep(ui, 'CODEGEN ', 'dart', const [
+        'run',
+        'build_runner',
+        'build',
+        '--force-jit',
+      ], targetDir);
+      failed = !passed || failed;
+      report.add('Code generation: ${passed ? 'passed' : 'failed'}');
     }
 
-    final fullCheck = true;
+    final fullCheck = cmd['full'] == true;
 
     if (cmd['check-16kb'] == true || fullCheck) {
-      failed = !await _run16KbCheck(ui, targetDir) || failed;
-      report.add('16 KB check: ${failed ? 'failed' : 'passed'}');
+      final passed = await _run16KbCheck(ui, targetDir);
+      failed = !passed || failed;
+      report.add('16 KB check: ${passed ? 'passed' : 'failed'}');
     }
 
     if ((cmd['check-features'] == true || fullCheck) && state != null) {
-      failed = !_runFeatureCheck(ui, targetDir, state) || failed;
-      report.add('Feature structure check: ${failed ? 'failed' : 'passed'}');
+      final passed = _runFeatureCheck(ui, targetDir, state);
+      failed = !passed || failed;
+      report.add('Feature structure check: ${passed ? 'passed' : 'failed'}');
     }
 
     if (cmd['check-assets'] == true || fullCheck) {
-      failed = !_runAssetCheck(ui, targetDir) || failed;
-      report.add('Asset check: ${failed ? 'failed' : 'passed'}');
+      final passed = _runAssetCheck(ui, targetDir);
+      failed = !passed || failed;
+      report.add('Asset check: ${passed ? 'passed' : 'failed'}');
     }
 
     if ((cmd['check-l10n'] == true || fullCheck) && state != null) {
-      failed = !_runL10nCheck(ui, targetDir, state) || failed;
-      report.add('Localization check: ${failed ? 'failed' : 'passed'}');
+      final passed = _runL10nCheck(ui, targetDir, state);
+      failed = !passed || failed;
+      report.add('Localization check: ${passed ? 'passed' : 'failed'}');
     }
 
     ReportWriter.write(targetDir, 'verify', [
@@ -178,7 +188,7 @@ class VerifyCommand {
       ...report,
       'Summary: ${failed ? 'failed' : 'passed'}',
     ]);
-    ui.success('Report saved to docs/report.md');
+    ui.success('Report saved to ${ReportWriter.filenameFor('verify')}');
 
     if (failed) {
       ui.error('Verification failed.');
@@ -256,7 +266,7 @@ class VerifyCommand {
     List<String> args,
     Directory targetDir,
   ) {
-    return Process.run(
+    return _processRunner.run(
       executable,
       args,
       workingDirectory: targetDir.path,
@@ -418,7 +428,8 @@ class VerifyCommand {
   }
 
   List<_ZipEntry> _readZipEntries(List<int> bytes) {
-    final data = ByteData.sublistView(Uint8List.fromList(bytes));
+    final byteList = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    final data = ByteData.sublistView(byteList);
     final eocdOffset = _findEndOfCentralDirectory(bytes);
     if (eocdOffset < 0) {
       throw const FormatException('ZIP end of central directory not found');
@@ -550,7 +561,8 @@ class VerifyCommand {
       return const _ElfCheckResult(error: 'ELF endianness is unsupported');
     }
 
-    final data = ByteData.sublistView(Uint8List.fromList(bytes));
+    final byteList = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    final data = ByteData.sublistView(byteList);
     final issues = <String>[];
 
     late final int phoff;
@@ -652,8 +664,20 @@ class VerifyCommand {
       return true;
     }
 
+    final customFeatures = features.where((dir) {
+      final name = dir.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      return name != 'demo' && name != 'settings';
+    }).toList();
+
+    if (customFeatures.isEmpty) {
+      ui.info(
+        'No custom feature modules found (skipped built-in demo/settings).',
+      );
+      return true;
+    }
+
     var allPassed = true;
-    for (final featureDir in features) {
+    for (final featureDir in customFeatures) {
       final name = featureDir.uri.pathSegments.where((s) => s.isNotEmpty).last;
       final missing = _missingFeatureFiles(featureDir, name, state);
       if (missing.isEmpty) {
@@ -846,7 +870,7 @@ class VerifyCommand {
 
     var allPassed = true;
     for (final feature in features) {
-      final key = '${feature}_title';
+      final key = _expectedL10nKey(feature);
       if (enMap.containsKey(key)) {
         ui.success('$feature — key "$key" found');
       } else {
@@ -881,7 +905,7 @@ class VerifyCommand {
     final content = getxFile.readAsStringSync();
     var allPassed = true;
     for (final feature in features) {
-      final key = '${feature}_title';
+      final key = _expectedL10nKey(feature);
       if (content.contains("'$key'")) {
         ui.success('$feature — key "$key" found');
       } else {
@@ -896,6 +920,17 @@ class VerifyCommand {
       ui.error('Some features are missing localization keys.');
     }
     return allPassed;
+  }
+
+  String _expectedL10nKey(String feature) {
+    switch (feature) {
+      case 'demo':
+        return 'login_title';
+      case 'settings':
+        return 'settings';
+      default:
+        return '${feature}_title';
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────

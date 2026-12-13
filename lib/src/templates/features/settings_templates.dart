@@ -5,7 +5,7 @@ class SettingsTemplates {
 import 'package:flutter/material.dart';
 
 class AppSettingsState {
-  AppSettingsState({
+  const AppSettingsState({
     this.themeMode = ThemeMode.light,
     this.locale = const Locale('en', 'US'),
   });
@@ -26,127 +26,129 @@ class AppSettingsState {
 ''';
 
   static String blocCubit() => '''
-  import 'package:flutter/material.dart';
-  import 'package:flutter_bloc/flutter_bloc.dart';
-  
-  import '../../../core/localization/app_strings.dart';
-  import '../../../core/services/pref_manager.dart';
-  import 'app_settings_state.dart';
-  
-  class AppSettingsCubit extends Cubit<AppSettingsState> {
-    AppSettingsCubit(this._prefManager)
-        : super(_initialState(_prefManager));
-  
-    final PrefManager _prefManager;
-  
-    static AppSettingsState _initialState(PrefManager prefManager) {
-      try {
-        final savedTheme = prefManager.getString(PrefKeys.themeMode);
-        final savedLang = prefManager.getString(PrefKeys.languageCode);
-  
-        final themeMode =
-            savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
-        var locale = const Locale('en', 'US');
-  
-        if (savedLang != null &&
-            AppStrings.supportedLocales
-                .any((loc) => loc.languageCode == savedLang)) {
-          locale = Locale(savedLang);
-        }
-  
-        return AppSettingsState(themeMode: themeMode, locale: locale);
-      } catch (_) {
-        return AppSettingsState();
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/localization/app_strings.dart';
+import '../../../core/services/pref_manager.dart';
+import 'app_settings_state.dart';
+
+class AppSettingsCubit extends Cubit<AppSettingsState> {
+  AppSettingsCubit(this._prefManager) : super(_initialState(_prefManager));
+
+  final PrefManager _prefManager;
+
+  static AppSettingsState _initialState(PrefManager prefManager) {
+    try {
+      final savedTheme = prefManager.getString(PrefKeys.themeMode);
+      final savedLang = prefManager.getString(PrefKeys.languageCode);
+
+      final themeMode =
+          savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
+      var locale = const Locale('en', 'US');
+
+      if (savedLang != null &&
+          AppStrings.supportedLocales
+              .any((loc) => loc.languageCode == savedLang)) {
+        locale = Locale(savedLang);
       }
-    }
-  
-    void toggleTheme(bool dark) {
-      emit(state.copyWith(themeMode: dark ? ThemeMode.dark : ThemeMode.light));
-      _prefManager.saveString(
-        PrefKeys.themeMode,
-        dark ? 'dark' : 'light',
-      );
-    }
-  
-    void changeLocale(Locale locale) {
-      emit(state.copyWith(locale: locale));
-      _prefManager.saveString(
-        PrefKeys.languageCode,
-        locale.languageCode,
-      );
+
+      return AppSettingsState(themeMode: themeMode, locale: locale);
+    } catch (_) {
+      return const AppSettingsState();
     }
   }
-  ''';
+
+  void toggleTheme(bool dark) {
+    emit(state.copyWith(themeMode: dark ? ThemeMode.dark : ThemeMode.light));
+    _prefManager.saveString(
+      PrefKeys.themeMode,
+      dark ? 'dark' : 'light',
+    );
+  }
+
+  void changeLocale(Locale locale) {
+    emit(state.copyWith(locale: locale));
+    _prefManager.saveString(
+      PrefKeys.languageCode,
+      locale.languageCode,
+    );
+  }
+}
+''';
 
   static String getxController() => '''
-  import 'package:flutter/material.dart';
-  import 'package:get/get.dart';
-  import '../../../core/localization/app_strings.dart';
-  import '../../../core/services/pref_manager.dart';
-  
-  class AppSettingsController extends GetxController {
-    final PrefManager _prefManager = Get.find<PrefManager>();
-    final themeMode = ThemeMode.light.obs;
-    final locale = const Locale('en', 'US').obs;
-  
-    @override
-    void onInit() {
-      super.onInit();
-      loadFromPrefs();
-    }
-  
-    Future<void> loadFromPrefs() async {
-      try {
-        final savedTheme = await _prefManager.getString(PrefKeys.themeMode);
-        final savedLang = await _prefManager.getString(PrefKeys.languageCode);
-  
-        if (savedTheme != null) {
-          themeMode.value =
-              savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
-          Get.changeThemeMode(themeMode.value);
-        }
-  
-        if (savedLang != null &&
-            AppStrings.supportedLocales
-                .any((loc) => loc.languageCode == savedLang)) {
-          final newLocale = Locale(savedLang);
-          locale.value = newLocale;
-          Get.updateLocale(newLocale);
-        }
-      } catch (_) {
-        // Use defaults if preferences are unavailable.
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../../core/localization/app_strings.dart';
+import '../../../core/services/pref_manager.dart';
+
+class AppSettingsController extends GetxController {
+  final PrefManager _prefManager = Get.find<PrefManager>();
+  final themeMode = ThemeMode.light.obs;
+  final locale = const Locale('en', 'US').obs;
+
+  @override
+  void onInit() {
+    super.onInit();
+    loadFromPrefs();
+  }
+
+  Future<void> loadFromPrefs() async {
+    try {
+      final savedTheme = await _prefManager.getString(PrefKeys.themeMode);
+      final savedLang = await _prefManager.getString(PrefKeys.languageCode);
+
+      if (savedTheme != null) {
+        themeMode.value =
+            savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
+        Get.changeThemeMode(themeMode.value);
       }
-    }
-  
-    void toggleTheme(bool dark) {
-      themeMode.value = dark ? ThemeMode.dark : ThemeMode.light;
-      Get.changeThemeMode(themeMode.value);
-      _prefManager.saveString(
-        PrefKeys.themeMode,
-        dark ? 'dark' : 'light',
-      );
-    }
-  
-    void changeLocale(Locale value) {
-      locale.value = value;
-      Get.updateLocale(value);
-      _prefManager.saveString(
-        PrefKeys.languageCode,
-        value.languageCode,
-      );
+
+      if (savedLang != null &&
+          AppStrings.supportedLocales
+              .any((loc) => loc.languageCode == savedLang)) {
+        final newLocale = Locale(savedLang);
+        locale.value = newLocale;
+        await Get.updateLocale(newLocale);
+      }
+    } catch (_) {
+      // Use defaults if preferences are unavailable.
     }
   }
-  ''';
+
+  void toggleTheme(bool dark) {
+    themeMode.value = dark ? ThemeMode.dark : ThemeMode.light;
+    Get.changeThemeMode(themeMode.value);
+    _prefManager.saveString(
+      PrefKeys.themeMode,
+      dark ? 'dark' : 'light',
+    );
+  }
+
+  void changeLocale(Locale value) {
+    locale.value = value;
+    unawaited(Get.updateLocale(value));
+    _prefManager.saveString(
+      PrefKeys.languageCode,
+      value.languageCode,
+    );
+  }
+}
+''';
 
   static String riverpodNotifier() => '''
-  import 'package:flutter/material.dart';
-  import 'package:flutter_riverpod/flutter_riverpod.dart';
-  
-  import '../../../core/localization/app_strings.dart';
-  import '../../../core/services/pref_manager.dart';
-  
-  /// Immutable state class for app settings.
-  class AppSettingsState {
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/di/providers.dart';
+import '../../../core/localization/app_strings.dart';
+import '../../../core/services/pref_manager.dart';
+
+/// Immutable state class for app settings.
+class AppSettingsState {
   const AppSettingsState({
     this.themeMode = ThemeMode.light,
     this.locale = const Locale('en', 'US'),
@@ -154,7 +156,7 @@ class AppSettingsState {
 
   /// Current theme mode (light/dark/system).
   final ThemeMode themeMode;
-  
+
   /// Current locale for localization.
   final Locale locale;
 
@@ -184,59 +186,58 @@ class AppSettingsState {
   int get hashCode => Object.hash(themeMode, locale);
 }
 
-  /// State notifier for managing app-wide settings.
-  /// 
-  /// Manages theme mode and locale settings with optional persistence.
-  class AppSettingsNotifier extends StateNotifier<AppSettingsState> {
-    AppSettingsNotifier(this._prefManager) : super(const AppSettingsState());
-  
-    final PrefManager _prefManager;
-  
-    Future<void> loadFromPrefs() async {
-      try {
-        final savedTheme = await _prefManager.getString(PrefKeys.themeMode);
-        final savedLang = await _prefManager.getString(PrefKeys.languageCode);
-  
-        final themeMode =
-            savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
-        var locale = const Locale('en', 'US');
-  
-        if (savedLang != null &&
-            AppStrings.supportedLocales
-                .any((loc) => loc.languageCode == savedLang)) {
-          locale = Locale(savedLang);
-        }
-  
-        state = state.copyWith(themeMode: themeMode, locale: locale);
-      } catch (_) {
-        // Defaults already set; ignore persistence errors.
+/// Notifier for managing app-wide settings (Riverpod 3+).
+class AppSettingsNotifier extends Notifier<AppSettingsState> {
+  @override
+  AppSettingsState build() => const AppSettingsState();
+
+  PrefManager get _prefManager => ref.read(prefManagerProvider);
+
+  Future<void> loadFromPrefs() async {
+    try {
+      final savedTheme = await _prefManager.getString(PrefKeys.themeMode);
+      final savedLang = await _prefManager.getString(PrefKeys.languageCode);
+
+      final themeMode =
+          savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
+      var locale = const Locale('en', 'US');
+
+      if (savedLang != null &&
+          AppStrings.supportedLocales
+              .any((loc) => loc.languageCode == savedLang)) {
+        locale = Locale(savedLang);
       }
+
+      state = state.copyWith(themeMode: themeMode, locale: locale);
+    } catch (_) {
+      // Defaults already set; ignore persistence errors.
     }
-  
-    /// Toggle between light and dark theme.
-    void toggleTheme(bool dark) {
-      state = state.copyWith(
-        themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-      );
-      _prefManager.saveString(
-        PrefKeys.themeMode,
-        dark ? 'dark' : 'light',
-      );
-    }
+  }
+
+  /// Toggle between light and dark theme.
+  void toggleTheme(bool dark) {
+    state = state.copyWith(
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+    );
+    _prefManager.saveString(
+      PrefKeys.themeMode,
+      dark ? 'dark' : 'light',
+    );
+  }
 
   /// Set the theme mode directly.
   void setThemeMode(ThemeMode mode) {
     state = state.copyWith(themeMode: mode);
   }
 
-    /// Change the app locale.
-    void changeLocale(Locale locale) {
-      state = state.copyWith(locale: locale);
-      _prefManager.saveString(
-        PrefKeys.languageCode,
-        locale.languageCode,
-      );
-    }
+  /// Change the app locale.
+  void changeLocale(Locale locale) {
+    state = state.copyWith(locale: locale);
+    _prefManager.saveString(
+      PrefKeys.languageCode,
+      locale.languageCode,
+    );
+  }
 
   /// Reset settings to defaults.
   void reset() {
@@ -246,16 +247,15 @@ class AppSettingsState {
 ''';
 
   static String riverpodProvider() => '''
-  import 'package:flutter_riverpod/flutter_riverpod.dart';
-  
-  import 'app_settings_notifier.dart';
-  import '../../../core/di/providers.dart';
-  
-  final appSettingsProvider =
-      StateNotifierProvider<AppSettingsNotifier, AppSettingsState>((ref) {
-    return AppSettingsNotifier(ref.watch(prefManagerProvider));
-  });
-  ''';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'app_settings_notifier.dart';
+
+final appSettingsProvider =
+    NotifierProvider<AppSettingsNotifier, AppSettingsState>(
+  AppSettingsNotifier.new,
+);
+''';
 
   static String settingsScreen(StateManagement state) {
     final stateImport = switch (state) {
@@ -281,10 +281,13 @@ class AppSettingsState {
         ? "Text('settings'.tr)"
         : "Text(context.tr('settings'))";
 
+    final localizationImport = state == StateManagement.getx
+        ? ''
+        : "\nimport '../../../core/localization/app_strings.dart';";
+
     return '''
 import 'package:flutter/material.dart';
-$stateImport
-import '../../../core/localization/app_strings.dart';
+$stateImport$localizationImport
 import 'settings_body.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -302,21 +305,28 @@ class SettingsScreen extends StatelessWidget {
   }
 
   static String _blocSettingsBody() => '''
-  BlocProvider<AppSettingsCubit>.value(
-          value: getIt<AppSettingsCubit>(),
-          child: BlocBuilder<AppSettingsCubit, AppSettingsState>(
+Builder(
+        builder: (context) {
+          AppSettingsCubit? existing;
+          try {
+            existing = context.read<AppSettingsCubit>();
+          } catch (_) {
+            existing = null;
+          }
+          final cubit = existing ?? getIt<AppSettingsCubit>();
+          return BlocBuilder<AppSettingsCubit, AppSettingsState>(
+            bloc: cubit,
             builder: (context, state) {
               return SettingsBody(
                 themeMode: state.themeMode,
                 locale: state.locale,
-                onThemeChanged: (value) =>
-                    context.read<AppSettingsCubit>().toggleTheme(value),
-                onLocaleChanged: (value) =>
-                    context.read<AppSettingsCubit>().changeLocale(value),
+                onThemeChanged: cubit.toggleTheme,
+                onLocaleChanged: cubit.changeLocale,
               );
             },
-          ),
-        )''';
+          );
+        },
+      )''';
 
   static String _getxSettingsBody() => '''
 GetBuilder<AppSettingsController>(

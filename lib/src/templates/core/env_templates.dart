@@ -83,6 +83,9 @@ class EnvFactory {
 # ─────────────────────────────────────────────────────────────────────────────
 # ARCLE Application Environment Configuration
 # DO NOT COMMIT THIS FILE TO VERSION CONTROL
+# Security Note: Values passed via --dart-define-from-file=.env are bundled
+# into client binaries at compile time; never store privileged backend secrets
+# in client builds.
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Active Flavor: prod | stag | local
@@ -104,7 +107,9 @@ LOCAL_API_KEY=your_local_dev_key_here
   static String envExampleFile() => '''
 # ─────────────────────────────────────────────────────────────────────────────
 # ARCLE Environment Template
-# Copy this file to .env and fill in your actual credentials.
+# Copy this file to .env and fill in your non-secret client configuration.
+# Security Note: --dart-define-from-file embeds constants in app binaries.
+# Keep privileged credentials on your backend server.
 # ─────────────────────────────────────────────────────────────────────────────
 
 FLAVOR=stag

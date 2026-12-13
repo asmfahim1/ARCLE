@@ -35,9 +35,9 @@ void main() {
       },
     );
 
-    test('svgIcon template imports app_colors and supports colorFilter', () {
+    test('svgIcon template supports colorFilter without unused imports', () {
       final code = WidgetsTemplates.svgIcon();
-      expect(code, contains("import '../theme_manager/app_colors.dart';"));
+      expect(code, isNot(contains('app_colors.dart')));
       expect(code, contains('class SvgIcon extends StatelessWidget'));
       expect(code, contains('final Color? color;'));
       expect(code, contains('ColorFilter.mode'));

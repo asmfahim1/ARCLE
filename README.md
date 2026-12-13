@@ -79,6 +79,14 @@ ARCLE removes repetitive setup work for scalable Flutter apps.
 ---
 
 
+## What's New In v3.1.1
+
+- 🔒 **Token & Secret Security Hardening** — Backed `SessionManager` token persistence with `flutter_secure_storage`, added single-flight concurrency-safe token refresh (`QueuedInterceptorsWrapper` in `DioClient` and synchronized refresh future in `ApiHttpClient`), gated `AppLogger` strictly behind `kDebugMode` with recursive sensitive-key/Bearer redaction, and eliminated query-string token leakage in remote datasource templates.
+- ⚡ **Riverpod 3, BLoC & GetX Fixes** — Migrated Riverpod feature templates to Riverpod 3 `Notifier` / `NotifierProvider`, fixed `providers.dart` export directive ordering, fixed nullable `copyWith` clearing (`clearError`/`clearMessage`), GetX/BLoC/Riverpod widget & constructor lints, achieving 0 analyzer issues across all `{bloc, getx, riverpod}` x `{dio, http}` combinations.
+- 🛠️ **Non-Mutating Builds & Android App Bundles** — Added `arcle build appbundle` alongside `arcle build apk`, passing `--build-name`, `--build-number`, and `--dart-define=FLAVOR=...` without mutating tracked `pubspec.yaml` or `env_factory.dart` unless `--persist-version` is passed.
+- ✅ **Verifier, Organizer & Word Export Fixes** — Fixed `arcle verify --full`, saved reports to `docs/verify_report.md`, added `--include-boilerplate-tests`, returned proper non-zero exit codes on `arcle organize imports --check`, exported real binary OOXML ZIP `.docx` archives in `arcle gen-doc --format word`, and updated `build_runner` invocations to `--force-jit`.
+- 🧪 **Offline Widget Testing & Expanded CLI Tests** — Generated `test/flutter_test_config.dart` (`GoogleFonts.config.allowRuntimeFetching = false`) and expanded CLI unit/command test coverage alongside full 6-matrix Flutter verification.
+
 ## What's New In v3.1.0
 
 - 🚀 **Flutter 3.38.10 & Dart 3.10.9 Alignment** — Updated SDK baseline constraint to `>=3.10.0 <4.0.0`, ensuring immediate compatibility with modern Flutter stable toolchains and compiling with native 16KB page size support.
@@ -200,10 +208,10 @@ arcle ci remove github           # Remove a pipeline
 | `arcle review` | Pre-commit quality gate (analyze, format, missing tests) | `arcle audit`, `arcle -r` |
 | `arcle organize imports` | Convert relative imports to package imports and organize them | |
 | `arcle doctor` | Validate ARCLE project health and safe repairs | `arcle health` |
-| `arcle verify` | Run all verification checks and save `docs/report.md` | `arcle ver` |
+| `arcle verify` | Run verification checks (`--full` for features, assets, and l10n) and save `docs/verify_report.md` | `arcle ver` |
 | `arcle auto-gen-di` | Regenerate DI and refresh dependencies (BLoC) | `arcle autodi` |
 | `arcle gen-di` | Regenerate DI files only (BLoC) | `arcle di` |
-| `arcle build apk` | Build debug/staging, release/production, or both APKs interactively | `arcle b` |
+| `arcle build apk` / `appbundle` | Build debug or release APKs and Android App Bundles with `.env` & FLAVOR injection | `arcle b` |
 | `arcle gen-doc` | Generate project documentation | `arcle docs` |
 | `arcle add locale <code>` | Add a locale (e.g. `en`, `my`, `fr`) | `arcle add loc <code>` |
 | `arcle delete locale <code>` | Remove a locale | `arcle del locale <code>` |
@@ -321,7 +329,7 @@ When you build a release APK using ARCLE, the CLI automatically:
 - **Dart Symbol Obfuscation**: Injects `--obfuscate` to scramble class names, method names, and architectural identifiers inside the native AOT binary (`libapp.so`).
 - **Symbol Stripping**: Injects `--split-debug-info=build/app/outputs/symbols` to extract debug symbol tables, drastically reducing APK binary size while retaining crash dump symbolication capability.
 - **Android ProGuard / R8 Rules**: Scaffolds `android/app/proguard-rules.pro` and links it in `app/build.gradle` to protect Java/Kotlin Flutter embedding wrappers during Android minification.
-- **Version & APK Artifact Renaming**: Optionally updates `pubspec.yaml` and renames the resulting artifact to `AppName_Flavor_VX.X.X.apk`.
+- **Version & Artifact Renaming**: Passes `--build-name`/`--build-number` cleanly without mutating `pubspec.yaml` (unless `--persist-version` is set) and renames the built `.apk` / `.aab` artifact with app name, flavor, and version.
 
 ### 3. What Developers Miss When Using Default / Android Studio Builds
 If developers build via `flutter build apk` (without flags) or Android Studio's **Build -> Flutter -> Build APK**:
@@ -348,9 +356,9 @@ In VS Code: add `"--dart-define-from-file=.env"` to `args` in `.vscode/launch.js
 
 ## Build Behavior
 
-- `arcle build apk --version-name ... --version-code ...` rewrites the target project's `pubspec.yaml` version field before building
-- `arcle build apk --env prod|stag|local` rewrites `lib/core/env/env_factory.dart` default environment before building
-- These build changes are persistent in the target Flutter project
+- `arcle build apk|appbundle --version-name ... --version-code ...` passes Flutter `--build-name` and `--build-number` without mutating `pubspec.yaml` unless `--persist-version` is explicitly specified
+- `arcle build apk|appbundle --env prod|stag|local` passes `--dart-define=FLAVOR=...` at build time without rewriting `lib/core/env/env_factory.dart`
+- Release builds automatically inject `.env` (`--dart-define-from-file=.env`), `--obfuscate`, and `--split-debug-info`
 
 ## 🧪 Troubleshooting
 

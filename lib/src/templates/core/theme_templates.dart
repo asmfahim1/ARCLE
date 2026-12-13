@@ -77,8 +77,12 @@ class AppTheme {
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled;
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryLight;
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled;
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryLight;
+          }
           return Colors.transparent;
         }),
         checkColor: const WidgetStatePropertyAll(Colors.white),
@@ -87,20 +91,32 @@ class AppTheme {
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled;
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryLight;
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled;
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryLight;
+          }
           return AppColors.lightTextSecondary;
         }),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled;
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryLight;
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled;
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryLight;
+          }
           return Colors.white;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled.withValues(alpha: 0.4);
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryLight.withValues(alpha: 0.5);
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled.withValues(alpha: 0.4);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryLight.withValues(alpha: 0.5);
+          }
           return AppColors.lightBorder;
         }),
       ),
@@ -173,9 +189,9 @@ class AppTheme {
         titleTextStyle: _textTheme.titleMedium?.copyWith(color: AppColors.lightTextPrimary),
         contentTextStyle: _textTheme.bodyMedium?.copyWith(color: AppColors.lightTextPrimary),
       ),
-      bottomSheetTheme: BottomSheetThemeData(
+      bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: AppColors.lightSurface,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
         ),
       ),
@@ -257,8 +273,12 @@ class AppTheme {
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled;
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryDark;
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled;
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryDark;
+          }
           return Colors.transparent;
         }),
         checkColor: const WidgetStatePropertyAll(Colors.black),
@@ -267,20 +287,32 @@ class AppTheme {
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled;
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryDark;
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled;
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryDark;
+          }
           return AppColors.darkTextSecondary;
         }),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled;
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryDark;
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled;
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryDark;
+          }
           return Colors.white;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return AppColors.disabled.withValues(alpha: 0.4);
-          if (states.contains(WidgetState.selected)) return AppColors.brandPrimaryDark.withValues(alpha: 0.5);
+          if (states.contains(WidgetState.disabled)) {
+            return AppColors.disabled.withValues(alpha: 0.4);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.brandPrimaryDark.withValues(alpha: 0.5);
+          }
           return AppColors.darkBorder;
         }),
       ),
@@ -353,9 +385,9 @@ class AppTheme {
         titleTextStyle: _textTheme.titleMedium?.copyWith(color: AppColors.darkTextPrimary),
         contentTextStyle: _textTheme.bodyMedium?.copyWith(color: AppColors.darkTextPrimary),
       ),
-      bottomSheetTheme: BottomSheetThemeData(
+      bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: AppColors.darkSurface,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
         ),
       ),

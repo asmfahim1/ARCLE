@@ -259,7 +259,7 @@ class LoginForm extends StatelessWidget {
               onPressed: () => controller.login(
                 controller.email.value,
                 controller.password.value,
-                onSuccess: () => Get.offNamed(AppRoutes.users),
+                onSuccess: () => Get.offNamed<void>(AppRoutes.users),
                 onFailure: AppDialogs.showError,
               ),
             ),
@@ -542,7 +542,7 @@ class DemoRepositoryImpl implements DemoRepository {
   @override
   Future<Result<String>> login(String email, String password) async {
     if (email.isEmpty || password.isEmpty) {
-      return Left(ValidationFailure('Please enter email and password'));
+      return const Left(ValidationFailure('Please enter email and password'));
     }
     final result = await ResponseHandler.handle<Map<String, dynamic>>(
       request: () => _remote.login(
@@ -655,12 +655,13 @@ class AuthState extends Equatable {
     String? password,
     AuthStatus? status,
     String? message,
+    bool clearMessage = false,
   }) {
     return AuthState(
       email: email ?? this.email,
       password: password ?? this.password,
       status: status ?? this.status,
-      message: message ?? this.message,
+      message: clearMessage ? null : (message ?? this.message),
     );
   }
 
@@ -689,25 +690,25 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final LoginUseCase _loginUseCase;
   final LogoutUseCase _logoutUseCase;
 
-    void _onEmailChanged(
-      EmailChanged event,
-      Emitter<AuthState> emit,
-    ) {
-      emit(state.copyWith(email: event.email));
-    }
-  
-    void _onPasswordChanged(
-      PasswordChanged event,
-      Emitter<AuthState> emit,
-    ) {
-      emit(state.copyWith(password: event.password));
-    }
-  
-    Future<void> _onLogin(
-      LoginSubmitted event,
-      Emitter<AuthState> emit,
-    ) async {
-    emit(state.copyWith(status: AuthStatus.loading, message: null));
+  void _onEmailChanged(
+    EmailChanged event,
+    Emitter<AuthState> emit,
+  ) {
+    emit(state.copyWith(email: event.email));
+  }
+
+  void _onPasswordChanged(
+    PasswordChanged event,
+    Emitter<AuthState> emit,
+  ) {
+    emit(state.copyWith(password: event.password));
+  }
+
+  Future<void> _onLogin(
+    LoginSubmitted event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(state.copyWith(status: AuthStatus.loading, clearMessage: true));
     final result = await _loginUseCase(
       email: event.email,
       password: event.password,
@@ -777,11 +778,12 @@ class UsersState extends Equatable {
     UsersStatus? status,
     List<UserEntity>? users,
     String? message,
+    bool clearMessage = false,
   }) {
     return UsersState(
       status: status ?? this.status,
       users: users ?? this.users,
-      message: message ?? this.message,
+      message: clearMessage ? null : (message ?? this.message),
     );
   }
 
@@ -806,7 +808,7 @@ class UsersBloc extends Bloc<UsersEvent, UsersState> {
   final GetUsersUseCase _getUsersUseCase;
 
   Future<void> _onLoad(LoadUsers event, Emitter<UsersState> emit) async {
-    emit(state.copyWith(status: UsersStatus.loading, message: null));
+    emit(state.copyWith(status: UsersStatus.loading, clearMessage: true));
     final result = await _getUsersUseCase();
     result.fold(
       (failure) => emit(state.copyWith(
@@ -824,7 +826,7 @@ class UsersBloc extends Bloc<UsersEvent, UsersState> {
     RefreshUsers event,
     Emitter<UsersState> emit,
   ) async {
-    emit(state.copyWith(status: UsersStatus.refreshing, message: null));
+    emit(state.copyWith(status: UsersStatus.refreshing, clearMessage: true));
     final result = await _getUsersUseCase();
     result.fold(
       (failure) => emit(state.copyWith(
@@ -975,19 +977,19 @@ enum AuthStatus { initial, loading, success, failure }
 
   class AuthController extends GetxController {
     AuthController(this._loginUseCase, this._logoutUseCase);
-  
+
     final LoginUseCase _loginUseCase;
     final LogoutUseCase _logoutUseCase;
-  
+
     final email = ''.obs;
     final password = ''.obs;
     final status = AuthStatus.initial.obs;
     final error = RxnString();
-  
+
     void setEmail(String value) => email.value = value;
-  
+
     void setPassword(String value) => password.value = value;
-  
+
     Future<void> login(
       String email,
       String password, {
@@ -1103,6 +1105,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../../../core/common_widgets/common_app_bar.dart';
+import '../../../../core/common_widgets/common_button.dart';
 import '../../../../core/route_handler/app_routes.dart';
 import '../../../../core/theme_manager/dimensions.dart';
 import '../widgets/login_form.dart';
@@ -1127,9 +1130,9 @@ class LoginScreen extends StatelessWidget {
           children: [
             const LoginForm(),
             SizedBox(height: Dimensions.height(12)),
-            OutlinedButton(
-              onPressed: () => Get.toNamed(AppRoutes.settings),
-              child: Text('settings'.tr),
+            CommonButton(
+              label: 'settings'.tr,
+              onPressed: () => Get.toNamed<void>(AppRoutes.settings),
             ),
           ],
         ),
@@ -1220,7 +1223,7 @@ class UsersListScreen extends StatelessWidget {
   }
 
   /// Shows logout confirmation using GetX dialog.
-  void _showLogoutConfirmation(AuthController authController) async {
+  Future<void> _showLogoutConfirmation(AuthController authController) async {
     final confirmed = await AppDialogs.showConfirm(
       title: 'logout'.tr,
       message: 'logout_confirm'.tr,
@@ -1229,15 +1232,15 @@ class UsersListScreen extends StatelessWidget {
     );
     if (!confirmed) return;
     await authController.logout();
-    Get.offAllNamed(AppRoutes.login);
+    await Get.offAllNamed<void>(AppRoutes.login);
   }
 
   /// Shows session info using GetX bottom sheet.
-  void _showSessionInfo() async {
+  Future<void> _showSessionInfo() async {
     final session = Get.find<SessionManager>();
     final token = await session.getToken() ?? 'No token';
-    
-    Get.bottomSheet(
+
+    await Get.bottomSheet<void>(
       Container(
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
@@ -1286,7 +1289,7 @@ class UsersListScreen extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: () => Get.back(),
+                onPressed: () => Get.back<void>(),
                 child: Text('close'.tr),
               ),
             ),
@@ -1368,12 +1371,13 @@ class AuthState {
     String? password,
     AuthStatus? status,
     String? message,
+    bool clearMessage = false,
   }) {
     return AuthState(
       email: email ?? this.email,
       password: password ?? this.password,
       status: status ?? this.status,
-      message: message ?? this.message,
+      message: clearMessage ? null : (message ?? this.message),
     );
   }
 
@@ -1401,13 +1405,13 @@ import '../../domain/usecases/logout_usecase.dart';
 import '../state/auth_state.dart';
 import '../providers/demo_providers.dart';
 
-/// Auth state notifier for handling authentication logic.
-class AuthNotifier extends StateNotifier<AuthState> {
-  AuthNotifier(this._loginUseCase, this._logoutUseCase)
-      : super(const AuthState());
+/// Auth notifier for handling authentication logic (Riverpod 3+).
+class AuthNotifier extends Notifier<AuthState> {
+  @override
+  AuthState build() => const AuthState();
 
-  final LoginUseCase _loginUseCase;
-  final LogoutUseCase _logoutUseCase;
+  LoginUseCase get _loginUseCase => ref.read(loginUseCaseProvider);
+  LogoutUseCase get _logoutUseCase => ref.read(logoutUseCaseProvider);
 
   void updateEmail(String value) {
     state = state.copyWith(email: value);
@@ -1423,7 +1427,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     ValueChanged<String>? onFailure,
   }) async {
     if (state.status == AuthStatus.loading) return;
-    state = state.copyWith(status: AuthStatus.loading, message: null);
+    state = state.copyWith(status: AuthStatus.loading, clearMessage: true);
     final result = await _loginUseCase(
       email: state.email,
       password: state.password,
@@ -1446,7 +1450,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Logout and reset state.
   Future<void> logout() async {
     await _logoutUseCase();
-    state = state.copyWith(status: AuthStatus.initial);
+    state = state.copyWith(status: AuthStatus.initial, clearMessage: true);
   }
 
   /// Reset state to initial (useful after handling errors).
@@ -1455,13 +1459,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 }
 
-/// Auth provider using StateNotifierProvider.
-final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier(
-    ref.watch(loginUseCaseProvider),
-    ref.watch(logoutUseCaseProvider),
-  );
-});
+/// Auth provider using NotifierProvider.
+final authProvider = NotifierProvider<AuthNotifier, AuthState>(
+  AuthNotifier.new,
+);
 ''';
 
   static String _riverpodUsersNotifier() => '''
@@ -1490,24 +1491,26 @@ class UsersState {
     bool? loading,
     List<UserEntity>? users,
     String? message,
+    bool clearMessage = false,
   }) {
     return UsersState(
       loading: loading ?? this.loading,
       users: users ?? this.users,
-      message: message ?? this.message,
+      message: clearMessage ? null : (message ?? this.message),
     );
   }
 }
 
-/// Users state notifier for managing user list.
-class UsersNotifier extends StateNotifier<UsersState> {
-  UsersNotifier(this._getUsersUseCase) : super(const UsersState());
+/// Users notifier for managing user list (Riverpod 3+).
+class UsersNotifier extends Notifier<UsersState> {
+  @override
+  UsersState build() => const UsersState();
 
-  final GetUsersUseCase _getUsersUseCase;
+  GetUsersUseCase get _getUsersUseCase => ref.read(getUsersUseCaseProvider);
 
   /// Load users from the API.
   Future<void> load() async {
-    state = state.copyWith(loading: true, message: null);
+    state = state.copyWith(loading: true, clearMessage: true);
     final result = await _getUsersUseCase();
     result.fold(
       (failure) => state = state.copyWith(
@@ -1530,10 +1533,10 @@ class UsersNotifier extends StateNotifier<UsersState> {
   }
 }
 
-/// Users provider using StateNotifierProvider.
-final usersProvider = StateNotifierProvider<UsersNotifier, UsersState>((ref) {
-  return UsersNotifier(ref.watch(getUsersUseCaseProvider));
-});
+/// Users provider using NotifierProvider.
+final usersProvider = NotifierProvider<UsersNotifier, UsersState>(
+  UsersNotifier.new,
+);
 ''';
 
   static String _riverpodLoginScreen() => '''
@@ -1545,7 +1548,6 @@ import '../../../../core/common_widgets/common_button.dart';
 import '../../../../core/route_handler/app_routes.dart';
 import '../../../../core/theme_manager/dimensions.dart';
 import '../../../../core/localization/app_strings.dart';
-import '../notifiers/auth_notifier.dart';
 import '../widgets/login_form.dart';
 
 /// Login screen for Riverpod state management.
@@ -1581,6 +1583,7 @@ class LoginScreen extends ConsumerWidget {
 ''';
 
   static String _riverpodUsersScreen() => '''
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1609,9 +1612,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
   void initState() {
     super.initState();
     // Load users when screen initializes
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(usersProvider.notifier).load();
-    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(ref.read(usersProvider.notifier).load()),
+    );
   }
 
   @override
@@ -1633,7 +1636,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
             onPressed: () async {
               await authNotifier.logout();
               if (context.mounted) {
-                Navigator.pushReplacementNamed(context, AppRoutes.login);
+                unawaited(
+                  Navigator.pushReplacementNamed(context, AppRoutes.login),
+                );
               }
             },
           ),
@@ -1689,13 +1694,13 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
     );
   }
 
-  void _showSessionInfo(BuildContext context) async {
+  Future<void> _showSessionInfo(BuildContext context) async {
     final session = ref.read(sessionManagerProvider);
     final token = await session.getToken() ?? 'No token';
-    
+
     if (!context.mounted) return;
-    
-    showDialog(
+
+    await showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: Text(context.tr('session_info')),
@@ -1713,6 +1718,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen> {
 ''';
 
   static String _blocSplashScreen() => '''
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/di/injection.dart';
@@ -1728,64 +1734,64 @@ class SplashScreen extends StatelessWidget {
     final isLoggedIn = session.isAuthenticated;
     final target = isLoggedIn ? AppRoutes.users : AppRoutes.login;
     if (context.mounted) {
-      Navigator.pushReplacementNamed(context, target);
+      unawaited(Navigator.pushReplacementNamed(context, target));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _route(context));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_route(context)),
+    );
     final primaryColor = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
       backgroundColor: primaryColor,
-      body: Container(
-        child: SafeArea(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.auto_awesome,
-                    size: 48,
-                    color: primaryColor,
-                  ),
+      body: SafeArea(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
                 ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Welcome to Arcle',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
-                  ),
+                child: Icon(
+                  Icons.auto_awesome,
+                  size: 48,
+                  color: primaryColor,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Preparing your workspace...',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'Welcome to Arcle',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
                 ),
-                const SizedBox(height: 24),
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.6,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Preparing your workspace...',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 24),
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.6,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1795,6 +1801,7 @@ class SplashScreen extends StatelessWidget {
 ''';
 
   static String _getxSplashScreen() => '''
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -1812,62 +1819,60 @@ class SplashScreen extends StatelessWidget {
     final isLoggedIn = await session.isAuthenticated;
     final target = isLoggedIn ? AppRoutes.users : AppRoutes.login;
     // Use GetX navigation instead of Navigator
-    Get.offNamed(target);
+    await Get.offNamed<void>(target);
   }
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _route());
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_route()));
     final primaryColor = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
       backgroundColor: primaryColor,
-      body: Container(
-        child: SafeArea(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Icon(
-                    Icons.blur_on,
-                    size: 48,
-                    color: primaryColor,
-                  ),
+      body: SafeArea(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Welcome to Arcle',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Icon(
+                  Icons.blur_on,
+                  size: 48,
+                  color: primaryColor,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Loading your session...',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'Welcome to Arcle',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
                 ),
-                const SizedBox(height: 24),
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.6,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Loading your session...',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 24),
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.6,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1877,6 +1882,7 @@ class SplashScreen extends StatelessWidget {
 ''';
 
   static String _riverpodSplashScreen() => '''
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1892,63 +1898,63 @@ class SplashScreen extends ConsumerWidget {
     final isLoggedIn = await session.isAuthenticated;
     final target = isLoggedIn ? AppRoutes.users : AppRoutes.login;
     if (context.mounted) {
-      Navigator.pushReplacementNamed(context, target);
+      unawaited(Navigator.pushReplacementNamed(context, target));
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _route(context, ref));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_route(context, ref)),
+    );
     final primaryColor = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
       backgroundColor: primaryColor,
-      body: Container(
-        child: SafeArea(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.waving_hand_rounded,
-                    size: 48,
-                    color: primaryColor,
-                  ),
+      body: SafeArea(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
                 ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Welcome to Arcle',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Icon(
+                  Icons.waving_hand_rounded,
+                  size: 48,
+                  color: primaryColor,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Finalizing setup...',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'Welcome to Arcle',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
                 ),
-                const SizedBox(height: 24),
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.6,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Finalizing setup...',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 24),
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.6,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+            ],
           ),
         ),
       ),

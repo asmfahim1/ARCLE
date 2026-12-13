@@ -8,6 +8,7 @@ import '../templates/core/localization_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/console.dart';
+import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
 
 class LocalizationCommand {
@@ -212,12 +213,15 @@ class LocalizationCommand {
     var content = original;
 
     if (!RegExp(r'^\s*intl\s*:', multiLine: true).hasMatch(content)) {
-      content = _addDependency(content, 'intl', 'any');
+      content = PubspecEditor.addDependency(content, 'intl', 'any');
     }
     if (!content.contains('flutter_localizations')) {
-      content = _addSdkDep(content, 'flutter_localizations');
+      content = PubspecEditor.addSdkDependency(
+        content,
+        'flutter_localizations',
+      );
     }
-    content = _ensureLangsAsset(content);
+    content = PubspecEditor.ensureAssets(content, const ['assets/langs/']);
 
     if (content != original) {
       pubspecFile.writeAsStringSync(content);
@@ -281,85 +285,11 @@ class LocalizationCommand {
     if (!pubspecFile.existsSync()) return;
 
     final original = pubspecFile.readAsStringSync();
-    final lines = original.split('\n');
-    final filtered = lines.where((line) {
-      final t = line.trim();
-      return t != '- assets/langs/' && t != '-assets/langs/';
-    }).toList();
-
-    if (filtered.length < lines.length) {
-      pubspecFile.writeAsStringSync(filtered.join('\n'));
+    final updated = PubspecEditor.removeAsset(original, 'assets/langs/');
+    if (updated != original) {
+      pubspecFile.writeAsStringSync(updated);
       ui.itemUpdated('pubspec.yaml');
     }
-  }
-
-  // ─── pubspec helpers ──────────────────────────────────────────────────────
-
-  String _addDependency(String content, String name, String version) {
-    final lines = content.split('\n');
-    final depIdx = lines.indexWhere((l) => l.trim() == 'dependencies:');
-    if (depIdx == -1) return content;
-    if (lines.any((l) => l.trimLeft().startsWith('$name:'))) return content;
-    final indent = _detectIndent(lines, depIdx);
-    lines.insert(depIdx + 1, '$indent$name: $version');
-    return lines.join('\n');
-  }
-
-  String _addSdkDep(String content, String name) {
-    final lines = content.split('\n');
-    final depIdx = lines.indexWhere((l) => l.trim() == 'dependencies:');
-    if (depIdx == -1) return content;
-    if (lines.any((l) => l.trimLeft().startsWith('$name:'))) return content;
-    final indent = _detectIndent(lines, depIdx);
-    lines.insert(depIdx + 1, '$indent$name:');
-    lines.insert(depIdx + 2, '$indent  sdk: flutter');
-    return lines.join('\n');
-  }
-
-  String _ensureLangsAsset(String content) {
-    const path = 'assets/langs/';
-    if (content.contains(path)) return content;
-
-    final lines = content.split('\n');
-
-    // Try to append inside an existing assets: list
-    var assetsIdx = -1;
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i].trimLeft().startsWith('assets:')) {
-        assetsIdx = i;
-        break;
-      }
-    }
-
-    if (assetsIdx != -1) {
-      var insertAfter = assetsIdx + 1;
-      for (var i = assetsIdx + 1; i < lines.length; i++) {
-        final l = lines[i];
-        if (l.isNotEmpty && !l.startsWith(' ')) break;
-        if (l.trimLeft().startsWith('-')) insertAfter = i + 1;
-      }
-      lines.insert(insertAfter, '    - $path');
-      return lines.join('\n');
-    }
-
-    // No assets: section — add one under flutter:
-    final flutterIdx = lines.indexWhere(
-      (l) => l.trim() == 'flutter:' && !l.startsWith(' '),
-    );
-    if (flutterIdx == -1) return content;
-    lines.insertAll(flutterIdx + 1, ['  assets:', '    - $path']);
-    return lines.join('\n');
-  }
-
-  String _detectIndent(List<String> lines, int sectionIdx) {
-    for (var i = sectionIdx + 1; i < lines.length; i++) {
-      final l = lines[i];
-      if (l.trim().isEmpty) continue;
-      final leading = l.length - l.trimLeft().length;
-      if (leading > 0) return l.substring(0, leading);
-      break;
-    }
-    return '  ';
   }
 
   // ─── path helpers ─────────────────────────────────────────────────────────

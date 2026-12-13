@@ -6,6 +6,7 @@ import 'package:io/io.dart';
 import '../generators/project_generator.dart';
 import '../ui/cli_ui.dart';
 import '../utils/console.dart';
+import '../utils/identifier_validator.dart';
 import '../utils/state_picker.dart';
 
 class CreateCommand {
@@ -77,6 +78,24 @@ class CreateCommand {
       return ExitCode.usage.code;
     }
 
+    final projectName = cmd.rest.first.trim();
+    final validationError = IdentifierValidator.validatePackageName(
+      projectName,
+    );
+    if (validationError != null) {
+      ui.error(validationError);
+      return ExitCode.usage.code;
+    }
+
+    final basePath = Directory(cmd['path'] as String);
+    final targetDir = Directory(
+      '${basePath.path}${Platform.pathSeparator}$projectName',
+    );
+    if (!IdentifierValidator.isWithinBase(basePath, targetDir)) {
+      ui.error('Target path escapes base directory: ${targetDir.path}');
+      return ExitCode.usage.code;
+    }
+
     final state = StatePicker(
       console,
     ).resolve(cmd['state'] as String?, interactive: cmd['interactive'] as bool);
@@ -91,15 +110,10 @@ class CreateCommand {
       interactive: cmd['interactive'] as bool,
     );
 
-    final projectName = cmd.rest.first;
     ui.section('📦 Creating New Project');
     ui.step('PROJECT ', projectName);
     ui.step('STATE   ', '${state.label} ${_stateIcon(state)}');
     ui.step('NETWORK ', network.label);
-    final basePath = Directory(cmd['path'] as String);
-    final targetDir = Directory(
-      '${basePath.path}${Platform.pathSeparator}$projectName',
-    );
 
     final generator = ProjectGenerator(
       ui: ui,
@@ -114,12 +128,23 @@ class CreateCommand {
     );
 
     if (cmd['no-flutter-create'] == true) {
+      if (!targetDir.existsSync()) {
+        ui.error('Target directory does not exist: ${targetDir.path}');
+        return ExitCode.noInput.code;
+      }
       ui.warn('Skipping flutter create (scaffolding only).');
       await generator.scaffold(targetDir);
-      await generator.pubGet(targetDir);
-      if (state == StateManagement.bloc) {
-        await generator.buildRunner(targetDir);
+      final pubCode = await generator.pubGet(targetDir);
+      if (pubCode != ExitCode.success.code) {
+        return pubCode;
       }
+      if (state == StateManagement.bloc) {
+        final codegenCode = await generator.buildRunner(targetDir);
+        if (codegenCode != ExitCode.success.code) {
+          return codegenCode;
+        }
+      }
+      await generator.formatProject(targetDir);
       return ExitCode.success.code;
     }
 
@@ -130,12 +155,19 @@ class CreateCommand {
     }
 
     await generator.scaffold(targetDir);
-    await generator.pubGet(targetDir);
+    final pubCode = await generator.pubGet(targetDir);
+    if (pubCode != ExitCode.success.code) {
+      return pubCode;
+    }
     if (state == StateManagement.bloc) {
-      await generator.buildRunner(targetDir);
+      final codegenCode = await generator.buildRunner(targetDir);
+      if (codegenCode != ExitCode.success.code) {
+        return codegenCode;
+      }
     } else {
       ui.info('Build runner skipped (not required for ${state.label}).');
     }
+    await generator.formatProject(targetDir);
     ui.success('🎉 Project "$projectName" created successfully!');
     ui.info('✅ Android: Gradle configured (SDK 21-35, desugaring enabled)');
     ui.info(

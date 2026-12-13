@@ -104,6 +104,7 @@ Map<String, String> buildCommonProjectFiles(
     'lib/core/network/result.dart': UtilsTemplates.utilsResult(),
     'lib/core/utils/app_validators.dart': UtilsTemplates.appValidators(),
     'lib/core/utils/validators.dart': UtilsTemplates.utilsValidators(),
+    'test/flutter_test_config.dart': TestsTemplates.flutterTestConfig(),
     'test/features/auth/login_screen_test.dart': TestsTemplates.loginScreenTest(
       state,
     ),

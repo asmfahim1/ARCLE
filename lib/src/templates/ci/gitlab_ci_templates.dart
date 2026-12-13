@@ -41,7 +41,10 @@ class GitlabCiTemplates {
         runCoverage ? '    - flutter test --coverage' : '    - flutter test',
       );
       if (runCoverage) {
-        buffer.writeln("  coverage: '/lines\\.*: \\d+\\.\\d+\\%/'");
+        buffer.writeln(
+          r'''    - awk '/^LF:/{lf+=substr($0,4)} /^LH:/{lh+=substr($0,4)} END{if(lf>0) printf "Coverage: %.2f%%\n", (lh/lf)*100}' coverage/lcov.info''',
+        );
+        buffer.writeln("  coverage: '/Coverage:\\s+(\\d+\\.\\d+%)/'");
         buffer.writeln('  artifacts:');
         buffer.writeln('    paths:');
         buffer.writeln('      - coverage/');

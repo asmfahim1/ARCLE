@@ -13,6 +13,7 @@ import '../templates/scripts/scripts_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
 import '../utils/console.dart';
+import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
 
 class ConfigureAiCommand {
@@ -28,6 +29,18 @@ class ConfigureAiCommand {
         abbr: 'p',
         help: 'Path to the Flutter project (defaults to current directory)',
         defaultsTo: Directory.current.path,
+      )
+      ..addOption(
+        'agent',
+        abbr: 'a',
+        allowed: const ['claude', 'codex', 'gemini', 'all'],
+        help: 'Target AI agent (claude, codex, gemini, all)',
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        help: 'Prompt for missing selections',
+        defaultsTo: true,
       )
       ..addFlag(
         'force',
@@ -47,6 +60,8 @@ class ConfigureAiCommand {
 
     final targetDir = Directory(cmd['path'] as String);
     final force = cmd['force'] as bool;
+    final interactive = cmd['interactive'] as bool;
+    final explicitAgent = (cmd['agent'] as String?)?.trim().toLowerCase();
 
     final pubspec = File(
       '${targetDir.path}${Platform.pathSeparator}pubspec.yaml',
@@ -68,7 +83,7 @@ class ConfigureAiCommand {
       ui.info('Detected state management: ${state.label} (from arcle.yaml)');
     } else {
       ui.info('No arcle.yaml found. Please select your state management:');
-      state = StatePicker(console).resolve(null, interactive: true);
+      state = StatePicker(console).resolve(null, interactive: interactive);
       if (state == null) {
         ui.error('No state management selected. Aborting.');
         return ExitCode.usage.code;
@@ -81,18 +96,11 @@ class ConfigureAiCommand {
       console.line('');
     }
 
-    console.line('');
-    ui.info('Select an AI agent to configure:');
-    console.line('');
-    console.line('  1. Claude Code   (.claude/ + .ai/)');
-    console.line('  2. OpenAI Codex  (.codex/ + .ai/)');
-    console.line('  3. Google Gemini (.gemini/ + .ai/)');
-    console.line('  4. All three agents');
-    console.line('  5. Skip');
-    console.line('');
-    stdout.write('  Enter your choice (1-5): ');
-    final input = stdin.readLineSync()?.trim();
-    final agentIndex = (int.tryParse(input ?? '') ?? 5) - 1;
+    final agentIndex = _resolveAgentIndex(
+      explicitAgent,
+      interactive: interactive,
+      ui: ui,
+    );
 
     if (agentIndex < 0 || agentIndex >= 4) {
       ui.info('AI configuration skipped.');
@@ -171,16 +179,42 @@ class ConfigureAiCommand {
     }
   }
 
+  int _resolveAgentIndex(
+    String? explicitAgent, {
+    required bool interactive,
+    required CliUi ui,
+  }) {
+    if (explicitAgent != null && explicitAgent.isNotEmpty) {
+      return switch (explicitAgent) {
+        'claude' => 0,
+        'codex' => 1,
+        'gemini' => 2,
+        'all' => 3,
+        _ => -1,
+      };
+    }
+    if (!interactive) return 3;
+
+    console.line('');
+    ui.info('Select an AI agent to configure:');
+    console.line('');
+    console.line('  1. Claude Code   (.claude/ + .ai/)');
+    console.line('  2. OpenAI Codex  (.codex/ + .ai/)');
+    console.line('  3. Google Gemini (.gemini/ + .ai/)');
+    console.line('  4. All three agents');
+    console.line('  5. Skip');
+    console.line('');
+    final input = console.prompt('  Enter your choice (1-5): ')?.trim();
+    return (int.tryParse(input ?? '') ?? 5) - 1;
+  }
+
   String _readProjectName(File pubspec) {
     try {
-      for (final line in pubspec.readAsLinesSync()) {
-        final trimmed = line.trim();
-        if (trimmed.startsWith('name:')) {
-          return trimmed.substring(5).trim();
-        }
-      }
-    } catch (_) {}
-    return 'my_app';
+      return PubspecEditor.readValue(pubspec.readAsStringSync(), 'name') ??
+          'my_app';
+    } catch (_) {
+      return 'my_app';
+    }
   }
 
   String _usage() {

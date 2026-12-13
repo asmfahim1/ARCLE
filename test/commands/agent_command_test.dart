@@ -1,6 +1,18 @@
+import 'dart:io';
+
 import 'package:arcle/src/commands/agent_command.dart';
 import 'package:arcle/src/commands/configure_ai_command.dart';
+import 'package:arcle/src/utils/console.dart';
+import 'package:io/io.dart';
 import 'package:test/test.dart';
+
+class _QuietConsole extends Console {
+  _QuietConsole() : super(enableColor: false, hasTerminal: false);
+  @override
+  void line(String message) {}
+  @override
+  void error(String message) {}
+}
 
 void main() {
   group('ConfigureAiCommand', () {
@@ -35,5 +47,47 @@ void main() {
       expect(results.command?.name, 'add');
       expect(results.command?.rest.first, 'codex');
     });
+
+    test(
+      'add generates rich CLAUDE.md and validate catches missing .ai refs',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_agent_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+          ).writeAsStringSync('name: demo_app\n');
+          File(
+            '${tempDir.path}${Platform.pathSeparator}arcle.yaml',
+          ).writeAsStringSync('state: riverpod\n');
+
+          final addCmd = AgentCommand.parser().parse([
+            'add',
+            'claude',
+            '--path',
+            tempDir.path,
+          ]);
+          final addCode = await AgentCommand(_QuietConsole()).run(addCmd);
+          expect(addCode, ExitCode.success.code);
+
+          final claudeMd = File(
+            '${tempDir.path}${Platform.pathSeparator}.claude${Platform.pathSeparator}CLAUDE.md',
+          ).readAsStringSync();
+          expect(claudeMd, contains('demo_app'));
+          expect(claudeMd, contains('Riverpod'));
+          expect(claudeMd, contains('Clean Architecture Standards'));
+
+          // Without .ai/ folder, validate must fail with software exit code.
+          final valCmd = AgentCommand.parser().parse([
+            'validate',
+            '--path',
+            tempDir.path,
+          ]);
+          final valCode = await AgentCommand(_QuietConsole()).run(valCmd);
+          expect(valCode, ExitCode.software.code);
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }

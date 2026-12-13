@@ -3,10 +3,13 @@ import 'dart:io';
 import '../state_management.dart';
 import '../templates/feature_templates.dart';
 import '../ui/cli_ui.dart';
+import '../utils/dart_import_normalizer.dart';
 import '../utils/endpoint_injector.dart';
 import '../utils/file_writer.dart';
-import '../utils/localization_injector.dart';
 import '../utils/history_writer.dart';
+import '../utils/localization_injector.dart';
+import '../utils/process_runner.dart';
+import '../utils/pubspec_editor.dart';
 import '../utils/string_helpers.dart';
 import 'bloc_providers_updater.dart';
 import 'riverpod_providers_updater.dart';
@@ -17,11 +20,13 @@ class FeatureGenerator {
     required this.ui,
     required this.state,
     required this.force,
+    this.processRunner = const SystemProcessRunner(),
   });
 
   final CliUi ui;
   final StateManagement state;
   final bool force;
+  final ProcessRunner processRunner;
 
   void createFeature(Directory base, String featureName) {
     final safeName = StringHelpers.snakeCase(featureName);
@@ -33,9 +38,18 @@ class FeatureGenerator {
     );
 
     final files = FeatureTemplates.files(state, safeName);
+    final packageName = _readPackageName(base);
     ui.raw('');
     for (final entry in files.entries) {
-      writer.write(base, entry.key, entry.value);
+      final content = (packageName != null && entry.key.endsWith('.dart'))
+          ? DartImportNormalizer.normalizeContent(
+              entry.value,
+              relativeFilePath: entry.key,
+              packageName: packageName,
+              projectDir: base,
+            )
+          : entry.value;
+      writer.write(base, entry.key, content);
     }
 
     RouteUpdater(
@@ -69,5 +83,17 @@ class FeatureGenerator {
     ui.raw('');
     ui.success('✨ Feature "$safeName" created with all layers!');
     ui.info('Includes: data/domain/presentation + routing + DI wiring');
+  }
+
+  /// Formats `lib` and `test` inside [base] using `dart format` when available.
+  Future<void> formatProject(Directory base) {
+    return DartImportNormalizer.formatProjectDir(processRunner, base);
+  }
+
+  String? _readPackageName(Directory base) {
+    final pubspec = File('${base.path}${Platform.pathSeparator}pubspec.yaml');
+    if (!pubspec.existsSync()) return null;
+    final name = PubspecEditor.readValue(pubspec.readAsStringSync(), 'name');
+    return (name == null || name.isEmpty) ? null : name;
   }
 }

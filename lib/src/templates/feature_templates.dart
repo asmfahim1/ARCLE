@@ -104,15 +104,15 @@ class ${className}Model {
     required this.title,
   });
 
-  final String id;
-  final String title;
-
   factory ${className}Model.fromJson(Map<String, dynamic> json) {
     return ${className}Model(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
     );
   }
+
+  final String id;
+  final String title;
 
   ${className}Entity toEntity() {
     return ${className}Entity(id: id, title: title);
@@ -159,26 +159,21 @@ abstract class ${className}Repository {
     return '''
 import '../../../../core/network/api_service.dart';
 import '../../../../core/network/base_response.dart';
-import '../../../../core/services/session_manager.dart';
 import '../../../../core/utils/endpoints.dart';
 $injectableImport
 
 $injectableAnno
 class ${className}RemoteSource {
-  ${className}RemoteSource(this._api, this._session);
+  ${className}RemoteSource(this._api);
 
   final ApiService _api;
-  final SessionManager _session;
 
   /// Calls the API and wraps the raw response into a [BaseResponse].
   ///
   /// No model parsing happens here — only [${className}RepositoryImpl] is
   /// responsible for turning [BaseResponse.data] into [${className}Model].
   Future<BaseResponse<dynamic>> fetchData() async {
-    final token = await _session.getToken();
-    final response = await _api.get(ApiEndpoints.${camelName}List, query: {
-      'token': token ?? '',
-    });
+    final response = await _api.get(ApiEndpoints.${camelName}List);
 
     final raw = response.data;
     if (raw is Map<String, dynamic>) {
@@ -308,11 +303,12 @@ class ${className}State extends Equatable {
     ${className}Status? status,
     List<${className}Entity>? items,
     String? message,
+    bool clearMessage = false,
   }) {
     return ${className}State(
       status: status ?? this.status,
       items: items ?? this.items,
-      message: message ?? this.message,
+      message: clearMessage ? null : (message ?? this.message),
     );
   }
 
@@ -341,7 +337,7 @@ class ${className}Bloc extends Bloc<${className}Event, ${className}State> {
     Load$className event,
     Emitter<${className}State> emit,
   ) async {
-    emit(state.copyWith(status: ${className}Status.loading));
+    emit(state.copyWith(status: ${className}Status.loading, clearMessage: true));
     final result = await _useCase();
     result.fold(
       (failure) => emit(
@@ -423,16 +419,6 @@ class ${className}Controller extends GetxController {
     load${className}Data();
   }
 
-  @override
-  void onReady() {
-    super.onReady();
-  }
-
-  @override
-  void onClose() {
-    super.onClose();
-  }
-
   Future<void> load${className}Data() async {
     loading.value = true;
     error.value = null;
@@ -455,7 +441,6 @@ import '../../domain/repository/${snake}_repository.dart';
 import '../../data/repository/${snake}_repository_impl.dart';
 import '../../data/source/${snake}_remote_source.dart';
 import '../../../../core/network/api_service.dart';
-import '../../../../core/services/session_manager.dart';
 import '../controller/${snake}_controller.dart';
 
 class ${className}Binding extends Bindings {
@@ -464,7 +449,6 @@ class ${className}Binding extends Bindings {
     Get.lazyPut(
       () => ${className}RemoteSource(
         Get.find<ApiService>(),
-        Get.find<SessionManager>(),
       ),
     );
     Get.lazyPut<${className}Repository>(
@@ -549,11 +533,12 @@ class ${className}State {
     bool? loading,
     List<${className}Entity>? items,
     String? error,
+    bool clearError = false,
   }) {
     return ${className}State(
       loading: loading ?? this.loading,
       items: items ?? this.items,
-      error: error ?? this.error,
+      error: clearError ? null : (error ?? this.error),
     );
   }
 
@@ -567,7 +552,7 @@ class ${className}State {
   }
 
   @override
-  int get hashCode => Object.hash(loading, items, error);
+  int get hashCode => Object.hash(loading, Object.hashAll(items), error);
 
   @override
   String toString() => '${className}State(loading: \$loading, items: \${items.length}, error: \$error)';
@@ -591,10 +576,7 @@ import '../state/${snake}_state.dart';
 
 /// Remote data source provider for $className feature.
 final ${snake}RemoteSourceProvider = Provider<${className}RemoteSource>((ref) {
-  return ${className}RemoteSource(
-    ref.watch(apiServiceProvider),
-    ref.watch(sessionManagerProvider),
-  );
+  return ${className}RemoteSource(ref.watch(apiServiceProvider));
 });
 
 /// Repository provider for $className feature.
@@ -615,25 +597,27 @@ final ${snake}UseCaseProvider = Provider<${className}UseCase>((ref) {
 // Presentation Layer Providers
 // ============================================================================
 
-/// State notifier provider for $className feature.
+/// Notifier provider for $className feature (Riverpod 3+).
 final ${snake}NotifierProvider =
-    StateNotifierProvider<${className}Notifier, ${className}State>(
-  (ref) => ${className}Notifier(ref.watch(${snake}UseCaseProvider)),
+    NotifierProvider<${className}Notifier, ${className}State>(
+  ${className}Notifier.new,
 );
 
-/// State notifier for $className feature.
-/// 
+/// Notifier for $className feature.
+///
 /// Handles loading, error states, and data management for the feature.
-class ${className}Notifier extends StateNotifier<${className}State> {
-  ${className}Notifier(this._useCase) : super(const ${className}State()) {
-    load();
+class ${className}Notifier extends Notifier<${className}State> {
+  @override
+  ${className}State build() {
+    Future.microtask(load);
+    return const ${className}State();
   }
 
-  final ${className}UseCase _useCase;
+  ${className}UseCase get _useCase => ref.read(${snake}UseCaseProvider);
 
   /// Load data for this feature.
   Future<void> load() async {
-    state = state.copyWith(loading: true, error: null);
+    state = state.copyWith(loading: true, clearError: true);
     final result = await _useCase();
     result.fold(
       (failure) =>
@@ -657,12 +641,14 @@ class ${className}Notifier extends StateNotifier<${className}State> {
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/common_widgets/common_retry_widget.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../providers/${snake}_providers.dart';
+import '../state/${snake}_state.dart';
 import '../widgets/${snake}_card.dart';
 
 /// Screen widget for $className feature.
-/// 
+///
 /// Uses ConsumerWidget to automatically rebuild when state changes.
 class ${className}Screen extends ConsumerWidget {
   const ${className}Screen({super.key});
@@ -671,7 +657,7 @@ class ${className}Screen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(${snake}NotifierProvider);
     final notifier = ref.read(${snake}NotifierProvider.notifier);
-    
+
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('${snake}_title')),
@@ -682,44 +668,37 @@ class ${className}Screen extends ConsumerWidget {
           ),
         ],
       ),
-      body: _buildBody(context, ref, state, notifier),
+      body: _${className}Body(
+        state: state,
+        onLoad: notifier.load,
+        onRefresh: notifier.refresh,
+      ),
     );
   }
+}
 
-  Widget _buildBody(
-    BuildContext context,
-    WidgetRef ref,
-    ${className}State state,
-    ${className}Notifier notifier,
-  ) {
+class _${className}Body extends StatelessWidget {
+  const _${className}Body({
+    required this.state,
+    required this.onLoad,
+    required this.onRefresh,
+  });
+
+  final ${className}State state;
+  final VoidCallback onLoad;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
     if (state.loading && state.items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
 
     if (state.hasError && state.items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              state.error ?? 'An error occurred',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => notifier.load(),
-              icon: const Icon(Icons.refresh),
-              label: Text(context.tr('retry')),
-            ),
-          ],
-        ),
+      return CommonRetryWidget(
+        message: state.error ?? 'An error occurred',
+        onRetry: onLoad,
+        buttonName: context.tr('retry'),
       );
     }
 
@@ -744,7 +723,7 @@ class ${className}Screen extends ConsumerWidget {
     }
 
     return RefreshIndicator(
-      onRefresh: () => notifier.refresh(),
+      onRefresh: onRefresh,
       child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: state.items.length,

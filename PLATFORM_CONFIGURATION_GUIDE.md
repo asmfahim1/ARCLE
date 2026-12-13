@@ -82,10 +82,13 @@ arcle build apk --debug
 # Release APK
 arcle build apk --release
 
-# With version management
+# Release Android App Bundle
+arcle build appbundle --release
+
+# With version management (non-mutating unless --persist-version is passed)
 arcle build apk --release --version-name 1.2.0 --version-code 12
 
-# With environment switching
+# With environment switching (passed via --dart-define=FLAVOR)
 arcle build apk --release --env prod
 ```
 
@@ -99,7 +102,7 @@ flutter run
 flutter build ipa
 ```
 
-**Note:** ARCLE currently supports APK generation via `arcle build apk`. IPA builds require Xcode configuration (Team ID, provisioning profiles).
+**Note:** ARCLE supports Android APK and App Bundle generation via `arcle build apk` and `arcle build appbundle` without mutating `pubspec.yaml` or `env_factory.dart` unless `--persist-version` is passed. IPA builds require Xcode configuration (Team ID, provisioning profiles).
 
 ## 📋 Pre-Release Checklist (iOS-Specific)
 
