@@ -97,24 +97,6 @@ ARCLE removes repetitive setup work for scalable Flutter apps.
 - ⬆️ **Upgraded Android Toolchain** — Updated Android core library desugaring dependency to `2.1.4` for Java 11/17 API backporting.
 - 📦 **Modernized Dependencies** — Updated CLI direct dependencies (`io: ^1.1.0`) and aligned project upgrade flows (`arcle upgrade`) to v3.1.0.
 
-## What's New In v3.0.4
-
-- 🧱 **Mandatory Screen Componentization Rule** — Updated `.ai/coding-rules.md` and agent instruction templates (`CLAUDE.md`, `CODEX.md`, `GEMINI.md`) to strictly enforce clean, declarative `_screen.dart` files:
-  - Screens must only compose named sub-widgets inside `build()` — no monolithic inline widget trees or private `_buildX()` helper methods.
-  - Sub-widgets extracted to feature `presentation/widgets/<name>_widget.dart` (or `_card.dart`).
-  - Screen-specific enums and constants extracted to feature `presentation/resources/`.
-  - Non-trivial formatting, mapping, and UI logic delegated to controllers or `presentation/utils/`.
-  - Agents must inspect existing feature widgets, resources, and controllers before generating duplicate UI elements.
-
-## What's New In v3.0.3
-
-- 🖼️ **Enhanced `CommonImageContainer`** — Added optional dynamic dimensions (`double? height`/`width`), text initials fallback rendering with responsive typography (`fallbackText`, `fallbackTextColor`), SVG color tinting (`svgColor`), and customizable borders/paddings.
-- 📜 **Upgraded `PaginatedListView`** — Built-in default empty state with localized text and icon, `asSlivers` embedding mode (`_slivers` via `SliverMainAxisGroup`), and corrected `SliverPadding` wrapping for seamless integration inside custom scroll views.
-- 🤖 **Standardized AI Agent Workflow (Claude, Codex, Gemini)** — Unified mandatory 10-step engineering workflow across `.claude/CLAUDE.md`, `.codex/CODEX.md`, and `.gemini/GEMINI.md`, requiring shared `.ai/` rule loading, discovery, planning, UI design system tokens (`Dimensions`, `AppColors`), Clean Architecture contracts, and test verification (`PASS`/`FAIL`/`SKIPPED`/`NOT RUN`).
-- 🧩 **Core Element Investigation & Reuse Mandate** — Instructs all coding agents to inspect ARCLE's existing `lib/core/` elements (`common_widgets`, `theme_manager`, `utils`, `localization`, `services`) before designing UI and reuse them first (e.g. `CommonDropdown`, `CommonTextField`, `CommonCheckbox`, `CommonButton`, `CommonLoader` for forms), requiring explicit developer permission before adding external packages.
-- 🔄 **Codex Migration to `CODEX.md`** — Updated Codex configuration output to `.codex/CODEX.md` with automatic registration in `.codex/settings.json` `context_files`.
-- 🩺 **Robust AI Diagnostics & Validation** — Upgraded `arcle ai validate`, `arcle agent validate`, and `arcle ai doctor` to verify agent instruction files, validate shared rule references, and detect deprecated `.codex/instructions.md` files.
-
 ## 📦 Installation
 
 ### Option 1: Activate globally (Recommended)
@@ -198,41 +180,41 @@ arcle ci remove github           # Remove a pipeline
 
 ## 📝 Commands
 
-| Command | Description | Alias |
-|---|---|---|
-| `arcle create <name>` | Create a new Flutter project with Clean Architecture | `arcle new` |
-| `arcle init` | Scaffold Clean Architecture in an existing project | `arcle setup` |
-| `arcle feature <name>` | Generate feature layers plus `docs/<name>_plan.md` and `docs/<name>_history.md` for the feature | `arcle feat` |
-| `arcle configure-ai` | Add AI agent context files, plus root `docs/PLAN.md`/`docs/HISTORY.md`, to a project | `arcle agent-init` |
-| `arcle history add` | Log AI/human work to root and feature `docs/HISTORY.md` | |
-| `arcle review` | Pre-commit quality gate (analyze, format, missing tests) | `arcle audit`, `arcle -r` |
-| `arcle organize imports` | Convert relative imports to package imports and organize them | |
-| `arcle doctor` | Validate ARCLE project health and safe repairs | `arcle health` |
-| `arcle verify` | Run verification checks (`--full` for features, assets, and l10n) and save `docs/verify_report.md` | `arcle ver` |
-| `arcle auto-gen-di` | Regenerate DI and refresh dependencies (BLoC) | `arcle autodi` |
-| `arcle gen-di` | Regenerate DI files only (BLoC) | `arcle di` |
-| `arcle build apk` / `appbundle` | Build debug or release APKs and Android App Bundles with `.env` & FLAVOR injection | `arcle b` |
-| `arcle gen-doc` | Generate project documentation | `arcle docs` |
-| `arcle add locale <code>` | Add a locale (e.g. `en`, `my`, `fr`) | `arcle add loc <code>` |
-| `arcle delete locale <code>` | Remove a locale | `arcle del locale <code>` |
-| `arcle ci add <github\|gitlab>` | Add a CI/CD pipeline | |
-| `arcle ci list` | List configured CI/CD pipelines | |
-| `arcle ci remove <github\|gitlab>` | Remove a CI/CD pipeline | |
+| Command                            | Description                                                                                        | Alias                     |
+|------------------------------------|----------------------------------------------------------------------------------------------------|---------------------------|
+| `arcle create <name>`              | Create a new Flutter project with Clean Architecture                                               | `arcle new`               |
+| `arcle init`                       | Scaffold Clean Architecture in an existing project                                                 | `arcle setup`             |
+| `arcle feature <name>`             | Generate feature layers plus `docs/<name>_plan.md` and `docs/<name>_history.md` for the feature    | `arcle feat`              |
+| `arcle configure-ai`               | Add AI agent context files, plus root `docs/PLAN.md`/`docs/HISTORY.md`, to a project               | `arcle agent-init`        |
+| `arcle history add`                | Log AI/human work to root and feature `docs/HISTORY.md`                                            |                           |
+| `arcle review`                     | Pre-commit quality gate (analyze, format, missing tests)                                           | `arcle audit`, `arcle -r` |
+| `arcle organize imports`           | Convert relative imports to package imports and organize them                                      |                           |
+| `arcle doctor`                     | Validate ARCLE project health and safe repairs                                                     | `arcle health`            |
+| `arcle verify`                     | Run verification checks (`--full` for features, assets, and l10n) and save `docs/verify_report.md` | `arcle ver`               |
+| `arcle auto-gen-di`                | Regenerate DI and refresh dependencies (BLoC)                                                      | `arcle autodi`            |
+| `arcle gen-di`                     | Regenerate DI files only (BLoC)                                                                    | `arcle di`                |
+| `arcle build apk` / `appbundle`    | Build debug or release APKs and Android App Bundles with `.env` & FLAVOR injection                 | `arcle b`                 |
+| `arcle gen-doc`                    | Generate project documentation                                                                     | `arcle docs`              |
+| `arcle add locale <code>`          | Add a locale (e.g. `en`, `my`, `fr`)                                                               | `arcle add loc <code>`    |
+| `arcle delete locale <code>`       | Remove a locale                                                                                    | `arcle del locale <code>` |
+| `arcle ci add <github\|gitlab>`    | Add a CI/CD pipeline                                                                               |                           |
+| `arcle ci list`                    | List configured CI/CD pipelines                                                                    |                           |
+| `arcle ci remove <github\|gitlab>` | Remove a CI/CD pipeline                                                                            |                           |
 
 ### `arcle review` flags
 
-| Flag | Default | Description |
-|---|---|---|
-| `--skip-analyze` | on | Skip `dart analyze` |
-| `--skip-format` | on | Skip `dart format` check |
-| `--skip-missing-tests` | on | Skip missing-tests scan |
-| `--test` | **on** | Compatibility flag; tests run by default |
-| `--coverage` | **on** | Compatibility flag; coverage runs by default |
-| `--ai` | **on** | Compatibility flag; AI review runs by default |
-| `--skip-test` | off | Skip tests and coverage |
-| `--skip-ai` | off | Skip AI-assisted review |
-| `--staged` | off | Diff only staged changes (`git diff --staged`) |
-| `--path` | cwd | Target project directory |
+| Flag                   | Default | Description                                    |
+|------------------------|---------|------------------------------------------------|
+| `--skip-analyze`       | on      | Skip `dart analyze`                            |
+| `--skip-format`        | on      | Skip `dart format` check                       |
+| `--skip-missing-tests` | on      | Skip missing-tests scan                        |
+| `--test`               | **on**  | Compatibility flag; tests run by default       |
+| `--coverage`           | **on**  | Compatibility flag; coverage runs by default   |
+| `--ai`                 | **on**  | Compatibility flag; AI review runs by default  |
+| `--skip-test`          | off     | Skip tests and coverage                        |
+| `--skip-ai`            | off     | Skip AI-assisted review                        |
+| `--staged`             | off     | Diff only staged changes (`git diff --staged`) |
+| `--path`               | cwd     | Target project directory                       |
 
 ## State Management
 
