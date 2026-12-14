@@ -52,6 +52,11 @@ class CreateCommand {
         negatable: false,
       )
       ..addFlag(
+        'native-flavors',
+        help: 'Configure native Android productFlavors (stag, prod)',
+        negatable: false,
+      )
+      ..addFlag(
         'force',
         abbr: 'f',
         help: 'Overwrite existing files if they exist',
@@ -136,6 +141,7 @@ class CreateCommand {
     final network = NetworkPicker(
       console,
     ).resolve(cmd['network'] as String?, interactive: interactive);
+    final nativeFlavors = CliOptions.readBool(cmd, 'native-flavors');
 
     if (dryRun) {
       final plannedFiles = buildProjectFiles(
@@ -152,6 +158,7 @@ class CreateCommand {
           'targetDir': targetDir.path,
           'state': state.label,
           'network': network.label,
+          'nativeFlavors': nativeFlavors,
           'files': plannedFiles,
         });
       } else {
@@ -159,6 +166,9 @@ class CreateCommand {
         ui.step('PROJECT ', projectName);
         ui.step('STATE   ', state.label);
         ui.step('NETWORK ', network.label);
+        if (nativeFlavors) {
+          ui.step('FLAVORS ', 'stag, prod (Android productFlavors)');
+        }
         for (final path in plannedFiles) {
           ui.itemCreated('$path (dry-run)');
         }
@@ -170,6 +180,9 @@ class CreateCommand {
     ui.step('PROJECT ', projectName);
     ui.step('STATE   ', '${state.label} ${_stateIcon(state)}');
     ui.step('NETWORK ', network.label);
+    if (nativeFlavors) {
+      ui.step('FLAVORS ', 'stag, prod');
+    }
 
     final generator = ProjectGenerator(
       ui: ui,
@@ -181,6 +194,7 @@ class CreateCommand {
       overwriteMain: true,
       overwriteWidgetTest: true,
       overwriteAnalysisOptions: true,
+      nativeFlavors: nativeFlavors,
     );
 
     if (cmd['no-flutter-create'] == true) {

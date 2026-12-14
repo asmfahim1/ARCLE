@@ -1,257 +1,176 @@
 import '../../state_management.dart';
 
 class ServicesTemplates {
-  static String sessionManager(StateManagement state) {
-    if (state == StateManagement.bloc) {
-      return _blocSessionManager();
-    }
-    return _simpleSessionManager();
-  }
-
-  static String prefManager(StateManagement state) {
-    if (state == StateManagement.bloc) {
-      return '''
+  static String secureStorageService(StateManagement state) => '''
 import 'dart:convert';
-import 'package:injectable/injectable.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-/// Type-safe preference manager with encryption support placeholder.
-/// 
-/// Usage:
-/// ```dart
-/// // Save
-/// prefManager.saveString(PrefKeys.userName, 'John');
-/// 
-/// // Retrieve
-/// final name = prefManager.getString(PrefKeys.userName);
-/// ```
-@injectable
-class PrefManager {
-  PrefManager(this._prefs);
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-  final SharedPreferences _prefs;
+/// Encrypted local storage backed by [FlutterSecureStorage] with an
+/// in-memory read cache hydrated via [init].
+///
+/// Always `await` [init] once during app startup (handled automatically in DI)
+/// so synchronous reads (`getString`, `getBool`, etc.) reflect persisted data.
+///
+/// Note for iOS: Keychain items can survive app uninstall unless cleared
+/// explicitly by application logic.
+class SecureStorageService {
+  SecureStorageService([FlutterSecureStorage? storage])
+      : _storage = storage ?? const FlutterSecureStorage();
 
-  // String operations
-  void saveString(String key, String? value) {
-    if (value == null) {
-      _prefs.remove(key);
-    } else {
-      _prefs.setString(key, value);
-    }
-  }
-  
-  String? getString(String key) => _prefs.getString(key);
-  
-  String getStringValue(String key, {String defaultValue = ''}) => 
-      _prefs.getString(key) ?? defaultValue;
+  final FlutterSecureStorage _storage;
+  final Map<String, String> _cache = <String, String>{};
+  bool _initialized = false;
 
-  // Int operations
-  void saveInt(String key, int? value) {
-    if (value == null) {
-      _prefs.remove(key);
-    } else {
-      _prefs.setInt(key, value);
-    }
-  }
-  
-  int? getInt(String key) => _prefs.getInt(key);
-  
-  int getIntValue(String key, {int defaultValue = 0}) => 
-      _prefs.getInt(key) ?? defaultValue;
+  /// Whether [init] has hydrated the in-memory cache from platform storage.
+  bool get isInitialized => _initialized;
 
-  // Bool operations
-  void saveBool(String key, bool value) => _prefs.setBool(key, value);
-  
-  bool? getBool(String key) => _prefs.getBool(key);
-  
-  bool getBoolValue(String key, {bool defaultValue = false}) => 
-      _prefs.getBool(key) ?? defaultValue;
-
-  // Double operations
-  void saveDouble(String key, double? value) {
-    if (value == null) {
-      _prefs.remove(key);
-    } else {
-      _prefs.setDouble(key, value);
-    }
-  }
-  
-  double? getDouble(String key) => _prefs.getDouble(key);
-  
-  double getDoubleValue(String key, {double defaultValue = 0.0}) => 
-      _prefs.getDouble(key) ?? defaultValue;
-
-  // List<String> operations
-  void saveStringList(String key, List<String>? value) {
-    if (value == null) {
-      _prefs.remove(key);
-    } else {
-      _prefs.setStringList(key, value);
-    }
-  }
-  
-  List<String>? getStringList(String key) => _prefs.getStringList(key);
-  
-  // JSON object operations
-  void saveJson(String key, Map<String, dynamic>? value) {
-    if (value == null) {
-      _prefs.remove(key);
-    } else {
-      _prefs.setString(key, jsonEncode(value));
-    }
-  }
-  
-  Map<String, dynamic>? getJson(String key) {
-    final str = _prefs.getString(key);
-    if (str == null) return null;
-    try {
-      return jsonDecode(str) as Map<String, dynamic>;
-    } catch (_) {
-      return null;
-    }
+  /// Loads all stored entries into the in-memory cache.
+  Future<void> init() async {
+    final entries = await _storage.readAll();
+    _cache
+      ..clear()
+      ..addAll(entries);
+    _initialized = true;
   }
 
-  // Key management
-  Future<void> remove(String key) async => _prefs.remove(key);
-  
-  bool containsKey(String key) => _prefs.containsKey(key);
-  
-  Set<String> get keys => _prefs.getKeys();
-  
-  Future<void> clear() async => _prefs.clear();
-}
-
-/// Centralized preference keys to avoid typos
-class PrefKeys {
-  static const String accessToken = 'access_token';
-  static const String refreshToken = 'refresh_token';
-  static const String userId = 'user_id';
-  static const String userEmail = 'user_email';
-  static const String userName = 'user_name';
-  static const String isLoggedIn = 'is_logged_in';
-  static const String isFirstLaunch = 'is_first_launch';
-  static const String themeMode = 'theme_mode';
-  static const String languageCode = 'language_code';
-  static const String fcmToken = 'fcm_token';
-  static const String lastSyncTime = 'last_sync_time';
-}
-''';
-    }
-
-    return '''
-import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
-
-/// Type-safe preference manager with async operations.
-/// 
-/// Usage:
-/// ```dart
-/// final prefManager = PrefManager();
-/// await prefManager.saveString(PrefKeys.userName, 'John');
-/// final name = await prefManager.getString(PrefKeys.userName);
-/// ```
-class PrefManager {
-  SharedPreferences? _prefs;
-  
-  Future<SharedPreferences> get prefs async {
-    _prefs ??= await SharedPreferences.getInstance();
-    return _prefs!;
-  }
-
-  // String operations
+  /// Writes or deletes a string value in encrypted storage and cache.
   Future<void> saveString(String key, String? value) async {
     if (value == null) {
-      await (await prefs).remove(key);
-    } else {
-      await (await prefs).setString(key, value);
+      await remove(key);
+      return;
     }
+    _cache[key] = value;
+    await _storage.write(key: key, value: value);
   }
-  
-  Future<String?> getString(String key) async => (await prefs).getString(key);
-  
-  Future<String> getStringValue(String key, {String defaultValue = ''}) async => 
-      (await prefs).getString(key) ?? defaultValue;
 
-  // Int operations
-  Future<void> saveInt(String key, int? value) async {
-    if (value == null) {
-      await (await prefs).remove(key);
-    } else {
-      await (await prefs).setInt(key, value);
-    }
-  }
-  
-  Future<int?> getInt(String key) async => (await prefs).getInt(key);
-  
-  Future<int> getIntValue(String key, {int defaultValue = 0}) async => 
-      (await prefs).getInt(key) ?? defaultValue;
+  String? getString(String key) => _cache[key];
 
-  // Bool operations
-  Future<void> saveBool(String key, bool value) async => 
-      (await prefs).setBool(key, value);
-  
-  Future<bool?> getBool(String key) async => (await prefs).getBool(key);
-  
-  Future<bool> getBoolValue(String key, {bool defaultValue = false}) async => 
-      (await prefs).getBool(key) ?? defaultValue;
+  String getStringValue(String key, {String defaultValue = ''}) =>
+      _cache[key] ?? defaultValue;
 
-  // Double operations
-  Future<void> saveDouble(String key, double? value) async {
+  /// Reads directly from encrypted storage and refreshes the cache.
+  Future<String?> readAsync(String key) async {
+    final value = await _storage.read(key: key);
     if (value == null) {
-      await (await prefs).remove(key);
+      _cache.remove(key);
     } else {
-      await (await prefs).setDouble(key, value);
+      _cache[key] = value;
     }
+    return value;
   }
-  
-  Future<double?> getDouble(String key) async => (await prefs).getDouble(key);
-  
-  Future<double> getDoubleValue(String key, {double defaultValue = 0.0}) async => 
-      (await prefs).getDouble(key) ?? defaultValue;
 
-  // List<String> operations
-  Future<void> saveStringList(String key, List<String>? value) async {
-    if (value == null) {
-      await (await prefs).remove(key);
-    } else {
-      await (await prefs).setStringList(key, value);
-    }
+  /// Writes or deletes an integer value.
+  Future<void> saveInt(String key, int? value) =>
+      saveString(key, value?.toString());
+
+  int? getInt(String key) {
+    final raw = _cache[key];
+    return raw == null ? null : int.tryParse(raw);
   }
-  
-  Future<List<String>?> getStringList(String key) async => 
-      (await prefs).getStringList(key);
-  
-  // JSON object operations
-  Future<void> saveJson(String key, Map<String, dynamic>? value) async {
-    if (value == null) {
-      await (await prefs).remove(key);
-    } else {
-      await (await prefs).setString(key, jsonEncode(value));
-    }
+
+  int getIntValue(String key, {int defaultValue = 0}) =>
+      getInt(key) ?? defaultValue;
+
+  /// Writes a boolean value.
+  Future<void> saveBool(String key, bool value) =>
+      saveString(key, value ? 'true' : 'false');
+
+  bool? getBool(String key) {
+    final raw = _cache[key];
+    if (raw == 'true') return true;
+    if (raw == 'false') return false;
+    return null;
   }
-  
-  Future<Map<String, dynamic>?> getJson(String key) async {
-    final str = (await prefs).getString(key);
-    if (str == null) return null;
+
+  bool getBoolValue(String key, {bool defaultValue = false}) =>
+      getBool(key) ?? defaultValue;
+
+  /// Writes or deletes a double value.
+  Future<void> saveDouble(String key, double? value) =>
+      saveString(key, value?.toString());
+
+  double? getDouble(String key) {
+    final raw = _cache[key];
+    return raw == null ? null : double.tryParse(raw);
+  }
+
+  double getDoubleValue(String key, {double defaultValue = 0.0}) =>
+      getDouble(key) ?? defaultValue;
+
+  /// Writes or deletes a list of strings as JSON.
+  Future<void> saveStringList(String key, List<String>? value) =>
+      saveString(key, value == null ? null : jsonEncode(value));
+
+  List<String>? getStringList(String key) {
+    final raw = _cache[key];
+    if (raw == null) return null;
     try {
-      return jsonDecode(str) as Map<String, dynamic>;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.map((item) => item.toString()).toList();
+      }
+      return null;
     } catch (_) {
       return null;
     }
   }
 
-  // Key management
-  Future<void> remove(String key) async => (await prefs).remove(key);
-  
-  Future<bool> containsKey(String key) async => (await prefs).containsKey(key);
-  
-  Future<Set<String>> get keys async => (await prefs).getKeys();
-  
-  Future<void> clear() async => (await prefs).clear();
+  /// Writes or deletes a JSON map.
+  Future<void> saveJson(String key, Map<String, dynamic>? value) =>
+      saveString(key, value == null ? null : jsonEncode(value));
+
+  Map<String, dynamic>? getJson(String key) {
+    final raw = _cache[key];
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool containsKey(String key) => _cache.containsKey(key);
+
+  Set<String> get keys => _cache.keys.toSet();
+
+  /// Removes a single key from encrypted storage and cache.
+  Future<void> remove(String key) async {
+    _cache.remove(key);
+    await _storage.delete(key: key);
+  }
+
+  /// Deletes all keys from encrypted storage and clears the cache.
+  Future<void> clear() async {
+    _cache.clear();
+    await _storage.deleteAll();
+  }
+
+  /// Clears all entries except those listed in [preservedKeys].
+  Future<void> clearExcept(Iterable<String> preservedKeys) async {
+    final preserved = <String, String>{};
+    for (final key in preservedKeys) {
+      final value = _cache[key];
+      if (value != null) {
+        preserved[key] = value;
+      }
+    }
+    await clear();
+    for (final entry in preserved.entries) {
+      await saveString(entry.key, entry.value);
+    }
+  }
 }
 
-/// Centralized preference keys to avoid typos
-class PrefKeys {
+/// Centralized storage keys to prevent typos across services and features.
+class StorageKeys {
   static const String accessToken = 'access_token';
   static const String refreshToken = 'refresh_token';
   static const String userId = 'user_id';
@@ -259,58 +178,54 @@ class PrefKeys {
   static const String userName = 'user_name';
   static const String isLoggedIn = 'is_logged_in';
   static const String isFirstLaunch = 'is_first_launch';
+  static const String onboardingCompleted = 'onboarding_completed';
   static const String themeMode = 'theme_mode';
   static const String languageCode = 'language_code';
   static const String fcmToken = 'fcm_token';
   static const String lastSyncTime = 'last_sync_time';
+  static const String lastRoute = 'last_route';
 }
 ''';
-  }
 
-  static String _blocSessionManager() => '''
+  static String sessionManager(StateManagement state) {
+    final injectableImport = state == StateManagement.bloc
+        ? "import 'package:injectable/injectable.dart';\n\n"
+        : '';
+    final injectableAnno = state == StateManagement.bloc
+        ? '@lazySingleton\n'
+        : '';
+    return '''
 import 'dart:async';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:injectable/injectable.dart';
+${injectableImport}import 'secure_storage_service.dart';
 
-import 'pref_manager.dart';
+/// Manages user authentication session, profile metadata, and tokens
+/// inside encrypted storage via [SecureStorageService].
+${injectableAnno}class SessionManager {
+  SessionManager(this._storage);
 
-/// Manages user authentication session and tokens.
-///
-/// Auth tokens are stored in encrypted platform storage via
-/// [FlutterSecureStorage], while non-sensitive profile metadata and session
-/// flags stay in [PrefManager].
-@injectable
-class SessionManager {
-  SessionManager(
-    this._prefManager, [
-    @ignoreParam FlutterSecureStorage? secureStorage,
-  ]) : _secureStorage = secureStorage ?? const FlutterSecureStorage();
-
-  final PrefManager _prefManager;
-  final FlutterSecureStorage _secureStorage;
+  final SecureStorageService _storage;
   final StreamController<void> _sessionExpiredController =
       StreamController<void>.broadcast();
-
-  String? _cachedAccessToken;
-  String? _cachedRefreshToken;
 
   /// Emits whenever an authenticated session expires or fails token refresh.
   Stream<void> get onSessionExpired => _sessionExpiredController.stream;
 
-  // Token getters (populated after getToken / saveSession / updateTokens)
-  String? get accessToken => _cachedAccessToken;
-  String? get refreshToken => _cachedRefreshToken;
+  // Token getters backed by the hydrated encrypted cache.
+  String? get accessToken => _storage.getString(StorageKeys.accessToken);
+  String? get refreshToken => _storage.getString(StorageKeys.refreshToken);
 
   // Auth state flag
-  bool get isAuthenticated => _prefManager.getBoolValue(PrefKeys.isLoggedIn);
+  bool get isAuthenticated =>
+      _storage.getBoolValue(StorageKeys.isLoggedIn) &&
+      (accessToken?.isNotEmpty ?? false);
 
   // User info
-  String? get userId => _prefManager.getString(PrefKeys.userId);
-  String? get userEmail => _prefManager.getString(PrefKeys.userEmail);
-  String? get userName => _prefManager.getString(PrefKeys.userName);
+  String? get userId => _storage.getString(StorageKeys.userId);
+  String? get userEmail => _storage.getString(StorageKeys.userEmail);
+  String? get userName => _storage.getString(StorageKeys.userName);
 
-  /// Save complete session after login
+  /// Save complete session after login.
   Future<void> saveSession({
     required String accessToken,
     String? refreshToken,
@@ -318,78 +233,56 @@ class SessionManager {
     String? email,
     String? name,
   }) async {
-    _cachedAccessToken = accessToken;
-    await _secureStorage.write(key: PrefKeys.accessToken, value: accessToken);
+    await _storage.saveString(StorageKeys.accessToken, accessToken);
     if (refreshToken != null) {
-      _cachedRefreshToken = refreshToken;
-      await _secureStorage.write(
-        key: PrefKeys.refreshToken,
-        value: refreshToken,
-      );
+      await _storage.saveString(StorageKeys.refreshToken, refreshToken);
     }
-    // Clear any legacy plaintext tokens from SharedPreferences.
-    _prefManager.saveString(PrefKeys.accessToken, null);
-    _prefManager.saveString(PrefKeys.refreshToken, null);
-
     if (userId != null) {
-      _prefManager.saveString(PrefKeys.userId, userId);
+      await _storage.saveString(StorageKeys.userId, userId);
     }
     if (email != null) {
-      _prefManager.saveString(PrefKeys.userEmail, email);
+      await _storage.saveString(StorageKeys.userEmail, email);
     }
     if (name != null) {
-      _prefManager.saveString(PrefKeys.userName, name);
+      await _storage.saveString(StorageKeys.userName, name);
     }
-    _prefManager.saveBool(PrefKeys.isLoggedIn, true);
+    await _storage.saveBool(StorageKeys.isLoggedIn, true);
   }
 
-  /// Get access token from secure storage
-  Future<String?> getToken() async {
-    _cachedAccessToken ??= await _secureStorage.read(key: PrefKeys.accessToken);
-    return _cachedAccessToken;
-  }
+  /// Get access token from cache or encrypted storage.
+  Future<String?> getToken() async =>
+      _storage.getString(StorageKeys.accessToken) ??
+      await _storage.readAsync(StorageKeys.accessToken);
 
-  /// Get refresh token from secure storage
-  Future<String?> getRefreshToken() async {
-    _cachedRefreshToken ??= await _secureStorage.read(
-      key: PrefKeys.refreshToken,
-    );
-    return _cachedRefreshToken;
-  }
+  /// Get refresh token from cache or encrypted storage.
+  Future<String?> getRefreshToken() async =>
+      _storage.getString(StorageKeys.refreshToken) ??
+      await _storage.readAsync(StorageKeys.refreshToken);
 
-  /// Update tokens after refresh
+  /// Update tokens after refresh.
   Future<void> updateTokens({
     required String accessToken,
     String? refreshToken,
   }) async {
-    _cachedAccessToken = accessToken;
-    await _secureStorage.write(key: PrefKeys.accessToken, value: accessToken);
+    await _storage.saveString(StorageKeys.accessToken, accessToken);
     if (refreshToken != null) {
-      _cachedRefreshToken = refreshToken;
-      await _secureStorage.write(
-        key: PrefKeys.refreshToken,
-        value: refreshToken,
-      );
+      await _storage.saveString(StorageKeys.refreshToken, refreshToken);
     }
   }
 
-  /// Clear only auth tokens (soft logout)
+  /// Clear only auth tokens (soft logout).
   Future<void> clearToken() async {
-    _cachedAccessToken = null;
-    _cachedRefreshToken = null;
-    await _secureStorage.delete(key: PrefKeys.accessToken);
-    await _secureStorage.delete(key: PrefKeys.refreshToken);
-    _prefManager.saveString(PrefKeys.accessToken, null);
-    _prefManager.saveString(PrefKeys.refreshToken, null);
-    _prefManager.saveBool(PrefKeys.isLoggedIn, false);
+    await _storage.remove(StorageKeys.accessToken);
+    await _storage.remove(StorageKeys.refreshToken);
+    await _storage.saveBool(StorageKeys.isLoggedIn, false);
   }
 
-  /// Clear entire session (full logout)
+  /// Clear entire session (full logout).
   Future<void> clearSession({bool expired = false}) async {
     await clearToken();
-    _prefManager.saveString(PrefKeys.userId, null);
-    _prefManager.saveString(PrefKeys.userEmail, null);
-    _prefManager.saveString(PrefKeys.userName, null);
+    await _storage.remove(StorageKeys.userId);
+    await _storage.remove(StorageKeys.userEmail);
+    await _storage.remove(StorageKeys.userName);
     if (expired) {
       notifySessionExpired();
     }
@@ -405,164 +298,81 @@ class SessionManager {
   /// Releases internal stream resources.
   Future<void> dispose() => _sessionExpiredController.close();
 
-  /// Full logout preserving non-auth preferences
+  /// Full logout preserving non-auth UI preferences.
   Future<void> logout() async {
-    final themeMode = _prefManager.getString(PrefKeys.themeMode);
-    final langCode = _prefManager.getString(PrefKeys.languageCode);
-
-    await clearToken();
-    await _prefManager.clear();
-
-    if (themeMode != null) {
-      _prefManager.saveString(PrefKeys.themeMode, themeMode);
-    }
-    if (langCode != null) {
-      _prefManager.saveString(PrefKeys.languageCode, langCode);
-    }
+    await clearSession();
+    await _storage.clearExcept(const [
+      StorageKeys.themeMode,
+      StorageKeys.languageCode,
+    ]);
   }
 }
 ''';
+  }
 
-  static String _simpleSessionManager() => '''
-import 'dart:async';
+  static String errorReporter() => '''
+import 'package:flutter/foundation.dart';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../utils/logger.dart';
 
-import 'pref_manager.dart';
-
-/// Manages user authentication session and tokens.
+/// Abstraction for reporting runtime and Flutter framework errors.
 ///
-/// Auth tokens are stored in encrypted platform storage via
-/// [FlutterSecureStorage], while non-sensitive profile metadata and session
-/// flags stay in [PrefManager].
-class SessionManager {
-  SessionManager(
-    this._prefManager, [
-    FlutterSecureStorage? secureStorage,
-  ]) : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+/// Ships with a zero-dependency [DebugErrorReporter] so apps avoid telemetry
+/// lock-in until ready; replace the binding in DI to integrate Crashlytics/Sentry.
+abstract interface class ErrorReporter {
+  /// Records an unhandled async or platform error with optional context.
+  void recordError(
+    Object error,
+    StackTrace stackTrace, {
+    String? reason,
+    Map<String, Object?>? context,
+    bool fatal = false,
+  });
 
-  final PrefManager _prefManager;
-  final FlutterSecureStorage _secureStorage;
-  final StreamController<void> _sessionExpiredController =
-      StreamController<void>.broadcast();
+  /// Records a Flutter framework or widget build error.
+  void recordFlutterError(FlutterErrorDetails details);
 
-  // Token getters
-  Future<String?> get accessToken =>
-      _secureStorage.read(key: PrefKeys.accessToken);
-  Future<String?> get refreshToken =>
-      _secureStorage.read(key: PrefKeys.refreshToken);
+  /// Records a diagnostic breadcrumb for tracing user flows.
+  void logBreadcrumb(String message, {Map<String, Object?>? data});
+}
 
-  /// Emits whenever an authenticated session expires or fails token refresh.
-  Stream<void> get onSessionExpired => _sessionExpiredController.stream;
+/// Default console-backed [ErrorReporter] routed through [AppLogger].
+class DebugErrorReporter implements ErrorReporter {
+  const DebugErrorReporter();
 
-  // Auth state
-  Future<bool> get isAuthenticated async {
-    final loggedIn = await _prefManager.getBoolValue(PrefKeys.isLoggedIn);
-    if (!loggedIn) return false;
-    final token = await accessToken;
-    return token != null && token.isNotEmpty;
+  @override
+  void recordError(
+    Object error,
+    StackTrace stackTrace, {
+    String? reason,
+    Map<String, Object?>? context,
+    bool fatal = false,
+  }) {
+    final prefix = fatal ? '[FATAL] ' : '';
+    final ctx =
+        context == null || context.isEmpty ? '' : ' context=\$context';
+    AppLogger.error(
+      '\$prefix\${reason ?? 'Unhandled error'}\$ctx',
+      error: error,
+      stackTrace: stackTrace,
+      tag: 'ErrorReporter',
+    );
   }
 
-  // User info
-  Future<String?> get userId => _prefManager.getString(PrefKeys.userId);
-  Future<String?> get userEmail => _prefManager.getString(PrefKeys.userEmail);
-  Future<String?> get userName => _prefManager.getString(PrefKeys.userName);
-
-  /// Save complete session after login
-  Future<void> saveSession({
-    required String accessToken,
-    String? refreshToken,
-    String? userId,
-    String? email,
-    String? name,
-  }) async {
-    await _secureStorage.write(key: PrefKeys.accessToken, value: accessToken);
-    if (refreshToken != null) {
-      await _secureStorage.write(
-        key: PrefKeys.refreshToken,
-        value: refreshToken,
-      );
-    }
-    // Clear any legacy plaintext tokens from SharedPreferences.
-    await _prefManager.saveString(PrefKeys.accessToken, null);
-    await _prefManager.saveString(PrefKeys.refreshToken, null);
-
-    if (userId != null) {
-      await _prefManager.saveString(PrefKeys.userId, userId);
-    }
-    if (email != null) {
-      await _prefManager.saveString(PrefKeys.userEmail, email);
-    }
-    if (name != null) {
-      await _prefManager.saveString(PrefKeys.userName, name);
-    }
-    await _prefManager.saveBool(PrefKeys.isLoggedIn, true);
+  @override
+  void recordFlutterError(FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    AppLogger.error(
+      'FlutterError: \${details.exceptionAsString()}',
+      error: details.exception,
+      stackTrace: details.stack,
+      tag: 'ErrorReporter',
+    );
   }
 
-  /// Get access token
-  Future<String?> getToken() async => accessToken;
-
-  /// Get refresh token
-  Future<String?> getRefreshToken() async => refreshToken;
-
-  /// Update tokens after refresh
-  Future<void> updateTokens({
-    required String accessToken,
-    String? refreshToken,
-  }) async {
-    await _secureStorage.write(key: PrefKeys.accessToken, value: accessToken);
-    if (refreshToken != null) {
-      await _secureStorage.write(
-        key: PrefKeys.refreshToken,
-        value: refreshToken,
-      );
-    }
-  }
-
-  /// Clear only auth tokens (soft logout)
-  Future<void> clearToken() async {
-    await _secureStorage.delete(key: PrefKeys.accessToken);
-    await _secureStorage.delete(key: PrefKeys.refreshToken);
-    await _prefManager.saveString(PrefKeys.accessToken, null);
-    await _prefManager.saveString(PrefKeys.refreshToken, null);
-    await _prefManager.saveBool(PrefKeys.isLoggedIn, false);
-  }
-
-  /// Clear entire session (full logout)
-  Future<void> clearSession({bool expired = false}) async {
-    await clearToken();
-    await _prefManager.saveString(PrefKeys.userId, null);
-    await _prefManager.saveString(PrefKeys.userEmail, null);
-    await _prefManager.saveString(PrefKeys.userName, null);
-    if (expired) {
-      notifySessionExpired();
-    }
-  }
-
-  /// Notifies session listeners that the current session has expired.
-  void notifySessionExpired() {
-    if (!_sessionExpiredController.isClosed) {
-      _sessionExpiredController.add(null);
-    }
-  }
-
-  /// Releases internal stream resources.
-  Future<void> dispose() => _sessionExpiredController.close();
-
-  /// Full logout preserving non-auth preferences
-  Future<void> logout() async {
-    final themeMode = await _prefManager.getString(PrefKeys.themeMode);
-    final langCode = await _prefManager.getString(PrefKeys.languageCode);
-
-    await clearToken();
-    await _prefManager.clear();
-
-    if (themeMode != null) {
-      await _prefManager.saveString(PrefKeys.themeMode, themeMode);
-    }
-    if (langCode != null) {
-      await _prefManager.saveString(PrefKeys.languageCode, langCode);
-    }
+  @override
+  void logBreadcrumb(String message, {Map<String, Object?>? data}) {
+    AppLogger.debug(message, tag: 'Breadcrumb', data: data);
   }
 }
 ''';

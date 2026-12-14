@@ -267,6 +267,69 @@ void main() {
         }
       },
     );
+
+    test(
+      '--check-16kb auto-passes --flavor=prod and inspects app-prod-release.apk',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_vflavor_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+          ).writeAsStringSync('name: vflavor_app\n');
+          File(
+            '${tempDir.path}${Platform.pathSeparator}arcle.yaml',
+          ).writeAsStringSync(
+            'state: riverpod\nstate_option: 3\ncreated_at: 2026-12-14T10:00:00.000\n',
+          );
+          final gradleKts = File(
+            '${tempDir.path}${Platform.pathSeparator}android${Platform.pathSeparator}app${Platform.pathSeparator}build.gradle.kts',
+          )..parent.createSync(recursive: true);
+          gradleKts.writeAsStringSync('''
+android {
+    flavorDimensions += "default"
+    productFlavors {
+        create("stag") { dimension = "default" }
+        create("prod") { dimension = "default" }
+    }
+}
+''');
+          final goodSo = _buildElf64So(align: 16384);
+          final apk = File(
+            '${tempDir.path}${Platform.pathSeparator}build${Platform.pathSeparator}app${Platform.pathSeparator}outputs${Platform.pathSeparator}flutter-apk${Platform.pathSeparator}app-prod-release.apk',
+          )..parent.createSync(recursive: true);
+          apk.writeAsBytesSync(
+            _buildSingleEntryZip(
+              entryName: 'lib/arm64-v8a/libapp.so',
+              payload: goodSo,
+              alignData16Kb: true,
+            ),
+          );
+
+          final runner = _FakeProcessRunner();
+          final console = _BufferConsole();
+          final code = await VerifyCommand(console, processRunner: runner).run(
+            VerifyCommand.parser().parse([
+              '--path',
+              tempDir.path,
+              '--skip-analyze',
+              '--skip-test',
+              '--skip-codegen',
+              '--check-16kb',
+              '--no-interactive',
+              '--json',
+            ]),
+          );
+
+          expect(code, ExitCode.success.code);
+          expect(runner.recordedArgs.single, contains('--flavor=prod'));
+          final payload =
+              jsonDecode(console.lines.single) as Map<String, dynamic>;
+          expect(payload['ok'], isTrue);
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }
 

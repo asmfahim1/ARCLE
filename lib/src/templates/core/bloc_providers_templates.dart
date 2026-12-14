@@ -5,11 +5,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../features/demo/presentation/bloc/auth_bloc.dart';
 import '../../features/demo/presentation/bloc/users_bloc.dart';
+import '../../features/demo/domain/usecases/check_auth_usecase.dart';
 import '../../features/demo/domain/usecases/login_usecase.dart';
 import '../../features/demo/domain/usecases/logout_usecase.dart';
 import '../../features/demo/domain/usecases/get_users_usecase.dart';
 import '../../features/settings/presentation/app_settings_cubit.dart';
-import '../services/pref_manager.dart';
+import '../services/secure_storage_service.dart';
 import 'injection.dart';
 // arcle:feature_imports
 
@@ -21,12 +22,13 @@ class AppBlocProviders {
   /// Returns a list of all BLoC providers for the application.
   static List<BlocProvider> get providers => [
     BlocProvider<AppSettingsCubit>(
-      create: (_) => AppSettingsCubit(getIt<PrefManager>()),
+      create: (_) => AppSettingsCubit(getIt<SecureStorageService>()),
     ),
     BlocProvider<AuthBloc>(
       create: (_) => AuthBloc(
         getIt<LoginUseCase>(),
         getIt<LogoutUseCase>(),
+        getIt<CheckAuthUseCase>(),
       ),
     ),
     BlocProvider<UsersBloc>(

@@ -18,18 +18,18 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     switch (state) {
       case StateManagement.getx:
         return '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../lib/app/app.dart';
 import '../lib/core/network/result.dart';
-import '../lib/core/services/pref_manager.dart';
+import '../lib/core/services/error_reporter.dart';
+import '../lib/core/services/secure_storage_service.dart';
 import '../lib/core/services/session_manager.dart';
 import '../lib/features/demo/domain/entities/user_entity.dart';
 import '../lib/features/demo/domain/repositories/demo_repository.dart';
+import '../lib/features/demo/domain/usecases/check_auth_usecase.dart';
 import '../lib/features/demo/domain/usecases/login_usecase.dart';
 import '../lib/features/demo/domain/usecases/logout_usecase.dart';
 import '../lib/features/demo/presentation/controller/auth_controller.dart';
@@ -38,17 +38,25 @@ import '../lib/features/settings/presentation/app_settings_controller.dart';
 void main() {
   testWidgets('App builds', (tester) async {
     Get.testMode = true;
-    SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     addTearDown(Get.reset);
 
-    final prefManager = PrefManager();
-    Get.put(prefManager, permanent: true);
-    Get.put(SessionManager(prefManager), permanent: true);
+    final storage = SecureStorageService();
+    await storage.init();
+    final sessionManager = SessionManager(storage);
+    addTearDown(sessionManager.dispose);
+
+    Get.put(storage, permanent: true);
+    Get.put(sessionManager, permanent: true);
+    Get.put<ErrorReporter>(const DebugErrorReporter(), permanent: true);
     Get.put(AppSettingsController(), permanent: true);
     final repo = _FakeDemoRepository();
     Get.put(
-      AuthController(LoginUseCase(repo), LogoutUseCase(repo)),
+      AuthController(
+        LoginUseCase(repo),
+        LogoutUseCase(repo),
+        CheckAuthUseCase(repo),
+      ),
       permanent: true,
     );
 
@@ -60,33 +68,34 @@ void main() {
 
 class _FakeDemoRepository implements DemoRepository {
   @override
+  bool get hasActiveSession => false;
+
+  @override
   Future<Result<List<UserEntity>>> getUsers() async {
-    return const Right(<UserEntity>[]);
+    return const Success(<UserEntity>[]);
   }
 
   @override
   Future<Result<String>> login(String email, String password) async {
-    return const Right('token');
+    return const Success('token');
   }
 
   @override
   Future<Result<void>> logout() async {
-    return const Right(null);
+    return const Success(null);
   }
 }
 ''';
       case StateManagement.riverpod:
         return '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../lib/app/app.dart';
 import '../lib/core/di/providers.dart';
 import '../lib/core/network/result.dart';
-import '../lib/core/services/pref_manager.dart';
+import '../lib/core/services/secure_storage_service.dart';
 import '../lib/core/services/session_manager.dart';
 import '../lib/features/demo/domain/entities/user_entity.dart';
 import '../lib/features/demo/domain/repositories/demo_repository.dart';
@@ -94,15 +103,16 @@ import '../lib/features/demo/presentation/providers/demo_providers.dart';
 
 void main() {
   testWidgets('App builds', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-    final prefManager = PrefManager();
-    final sessionManager = SessionManager(prefManager);
+    final storage = SecureStorageService();
+    await storage.init();
+    final sessionManager = SessionManager(storage);
+    addTearDown(sessionManager.dispose);
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          prefManagerProvider.overrideWithValue(prefManager),
+          secureStorageProvider.overrideWithValue(storage),
           sessionManagerProvider.overrideWithValue(sessionManager),
           demoRepositoryProvider.overrideWithValue(_FakeDemoRepository()),
         ],
@@ -116,35 +126,38 @@ void main() {
 
 class _FakeDemoRepository implements DemoRepository {
   @override
+  bool get hasActiveSession => false;
+
+  @override
   Future<Result<List<UserEntity>>> getUsers() async {
-    return const Right(<UserEntity>[]);
+    return const Success(<UserEntity>[]);
   }
 
   @override
   Future<Result<String>> login(String email, String password) async {
-    return const Right('token');
+    return const Success('token');
   }
 
   @override
   Future<Result<void>> logout() async {
-    return const Right(null);
+    return const Success(null);
   }
 }
 ''';
       default:
         return '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../lib/app/app.dart';
 import '../lib/core/di/injection.dart';
 import '../lib/core/network/result.dart';
-import '../lib/core/services/pref_manager.dart';
+import '../lib/core/services/error_reporter.dart';
+import '../lib/core/services/secure_storage_service.dart';
 import '../lib/core/services/session_manager.dart';
 import '../lib/features/demo/domain/entities/user_entity.dart';
 import '../lib/features/demo/domain/repositories/demo_repository.dart';
+import '../lib/features/demo/domain/usecases/check_auth_usecase.dart';
 import '../lib/features/demo/domain/usecases/get_users_usecase.dart';
 import '../lib/features/demo/domain/usecases/login_usecase.dart';
 import '../lib/features/demo/domain/usecases/logout_usecase.dart';
@@ -152,21 +165,23 @@ import '../lib/features/settings/presentation/app_settings_cubit.dart';
 
 void main() {
   testWidgets('App builds', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final prefManager = PrefManager(prefs);
-    final sessionManager = SessionManager(prefManager);
+    final storage = SecureStorageService();
+    await storage.init();
+    final sessionManager = SessionManager(storage);
+    addTearDown(sessionManager.dispose);
     final repo = _FakeDemoRepository();
 
     await getIt.reset();
     getIt
-      ..registerSingleton<PrefManager>(prefManager)
+      ..registerSingleton<ErrorReporter>(const DebugErrorReporter())
+      ..registerSingleton<SecureStorageService>(storage)
       ..registerSingleton<SessionManager>(sessionManager)
-      ..registerSingleton<AppSettingsCubit>(AppSettingsCubit(prefManager))
+      ..registerSingleton<AppSettingsCubit>(AppSettingsCubit(storage))
       ..registerLazySingleton<LoginUseCase>(() => LoginUseCase(repo))
       ..registerLazySingleton<LogoutUseCase>(() => LogoutUseCase(repo))
-      ..registerLazySingleton<GetUsersUseCase>(() => GetUsersUseCase(repo));
+      ..registerLazySingleton<GetUsersUseCase>(() => GetUsersUseCase(repo))
+      ..registerLazySingleton<CheckAuthUseCase>(() => CheckAuthUseCase(repo));
 
     await tester.pumpWidget(const App());
     await tester.pump();
@@ -176,18 +191,21 @@ void main() {
 
 class _FakeDemoRepository implements DemoRepository {
   @override
+  bool get hasActiveSession => false;
+
+  @override
   Future<Result<List<UserEntity>>> getUsers() async {
-    return const Right(<UserEntity>[]);
+    return const Success(<UserEntity>[]);
   }
 
   @override
   Future<Result<String>> login(String email, String password) async {
-    return const Right('token');
+    return const Success('token');
   }
 
   @override
   Future<Result<void>> logout() async {
-    return const Right(null);
+    return const Success(null);
   }
 }
 ''';
@@ -206,7 +224,6 @@ class _FakeDemoRepository implements DemoRepository {
   }
 
   static String _blocLoginScreenTest() => '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -218,6 +235,7 @@ import '../../../lib/core/localization/app_strings.dart';
 import '../../../lib/core/network/result.dart';
 import '../../../lib/features/demo/domain/entities/user_entity.dart';
 import '../../../lib/features/demo/domain/repositories/demo_repository.dart';
+import '../../../lib/features/demo/domain/usecases/check_auth_usecase.dart';
 import '../../../lib/features/demo/domain/usecases/login_usecase.dart';
 import '../../../lib/features/demo/domain/usecases/logout_usecase.dart';
 import '../../../lib/features/demo/presentation/bloc/auth_bloc.dart';
@@ -228,7 +246,11 @@ void main() {
     final repo = _FakeDemoRepository();
     await tester.pumpWidget(
       BlocProvider<AuthBloc>(
-        create: (_) => AuthBloc(LoginUseCase(repo), LogoutUseCase(repo)),
+        create: (_) => AuthBloc(
+          LoginUseCase(repo),
+          LogoutUseCase(repo),
+          CheckAuthUseCase(repo),
+        ),
         child: const MaterialApp(
           home: LoginScreen(),
           locale: Locale('en', 'US'),
@@ -250,36 +272,39 @@ void main() {
 
 class _FakeDemoRepository implements DemoRepository {
   @override
+  bool get hasActiveSession => false;
+
+  @override
   Future<Result<List<UserEntity>>> getUsers() async {
-    return const Right(<UserEntity>[]);
+    return const Success(<UserEntity>[]);
   }
 
   @override
   Future<Result<String>> login(String email, String password) async {
-    return const Right('token');
+    return const Success('token');
   }
 
   @override
   Future<Result<void>> logout() async {
-    return const Right(null);
+    return const Success(null);
   }
 }
 ''';
 
   static String _getxLoginScreenTest() => '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../lib/core/common_widgets/common_button.dart';
 import '../../../lib/core/common_widgets/common_text_field.dart';
 import '../../../lib/core/localization/getx_localization.dart';
 import '../../../lib/core/network/result.dart';
-import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/secure_storage_service.dart';
 import '../../../lib/features/demo/domain/entities/user_entity.dart';
 import '../../../lib/features/demo/domain/repositories/demo_repository.dart';
+import '../../../lib/features/demo/domain/usecases/check_auth_usecase.dart';
 import '../../../lib/features/demo/domain/usecases/login_usecase.dart';
 import '../../../lib/features/demo/domain/usecases/logout_usecase.dart';
 import '../../../lib/features/demo/presentation/controller/auth_controller.dart';
@@ -289,12 +314,18 @@ import '../../../lib/features/settings/presentation/app_settings_controller.dart
 void main() {
   setUp(() async {
     Get.testMode = true;
-    SharedPreferences.setMockInitialValues({});
-    Get.put(PrefManager(), permanent: true);
+    FlutterSecureStorage.setMockInitialValues({});
+    final storage = SecureStorageService();
+    await storage.init();
+    Get.put(storage, permanent: true);
     final repo = _FakeDemoRepository();
     Get.put(AppSettingsController(), permanent: true);
     Get.put(
-      AuthController(LoginUseCase(repo), LogoutUseCase(repo)),
+      AuthController(
+        LoginUseCase(repo),
+        LogoutUseCase(repo),
+        CheckAuthUseCase(repo),
+      ),
       permanent: true,
     );
   });
@@ -319,24 +350,26 @@ void main() {
 
 class _FakeDemoRepository implements DemoRepository {
   @override
+  bool get hasActiveSession => false;
+
+  @override
   Future<Result<List<UserEntity>>> getUsers() async {
-    return const Right(<UserEntity>[]);
+    return const Success(<UserEntity>[]);
   }
 
   @override
   Future<Result<String>> login(String email, String password) async {
-    return const Right('token');
+    return const Success('token');
   }
 
   @override
   Future<Result<void>> logout() async {
-    return const Right(null);
+    return const Success(null);
   }
 }
 ''';
 
   static String _riverpodLoginScreenTest() => '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -380,18 +413,21 @@ void main() {
 
 class _FakeDemoRepository implements DemoRepository {
   @override
+  bool get hasActiveSession => false;
+
+  @override
   Future<Result<List<UserEntity>>> getUsers() async {
-    return const Right(<UserEntity>[]);
+    return const Success(<UserEntity>[]);
   }
 
   @override
   Future<Result<String>> login(String email, String password) async {
-    return const Right('token');
+    return const Success('token');
   }
 
   @override
   Future<Result<void>> logout() async {
-    return const Right(null);
+    return const Success(null);
   }
 }
 ''';
@@ -422,22 +458,22 @@ void main() {
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../lib/core/localization/app_strings.dart';
-import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/secure_storage_service.dart';
 import '../../../lib/features/settings/presentation/app_settings_cubit.dart';
 import '../../../lib/features/settings/presentation/settings_screen.dart';
 
 void main() {
   testWidgets('Settings screen renders', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final prefManager = PrefManager(prefs);
+    FlutterSecureStorage.setMockInitialValues({});
+    final storage = SecureStorageService();
+    await storage.init();
     await tester.pumpWidget(
       BlocProvider<AppSettingsCubit>(
-        create: (_) => AppSettingsCubit(prefManager),
+        create: (_) => AppSettingsCubit(storage),
         child: const MaterialApp(
           home: SettingsScreen(),
           locale: Locale('en', 'US'),
@@ -459,20 +495,22 @@ void main() {
       case StateManagement.getx:
         return '''
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../lib/core/localization/getx_localization.dart';
-import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/secure_storage_service.dart';
 import '../../../lib/features/settings/presentation/app_settings_controller.dart';
 import '../../../lib/features/settings/presentation/settings_screen.dart';
 
 void main() {
-  setUp(() {
+  setUp(() async {
     Get.testMode = true;
-    SharedPreferences.setMockInitialValues({});
-    Get.put(PrefManager(), permanent: true);
+    FlutterSecureStorage.setMockInitialValues({});
+    final storage = SecureStorageService();
+    await storage.init();
+    Get.put(storage, permanent: true);
     Get.put(AppSettingsController(), permanent: true);
   });
 
@@ -498,22 +536,23 @@ void main() {
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../lib/core/di/providers.dart';
 import '../../../lib/core/localization/app_strings.dart';
-import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/secure_storage_service.dart';
 import '../../../lib/features/settings/presentation/settings_screen.dart';
 
 void main() {
   testWidgets('Settings screen renders', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefManager = PrefManager();
+    FlutterSecureStorage.setMockInitialValues({});
+    final storage = SecureStorageService();
+    await storage.init();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          prefManagerProvider.overrideWithValue(prefManager),
+          secureStorageProvider.overrideWithValue(storage),
         ],
         child: const MaterialApp(
           home: SettingsScreen(),
@@ -537,31 +576,23 @@ void main() {
   }
 
   static String sessionManagerTest(StateManagement state) {
-    final prefSetup = state == StateManagement.bloc
-        ? '''
-    final prefs = await SharedPreferences.getInstance();
-    final prefManager = PrefManager(prefs);'''
-        : '''
-    final prefManager = PrefManager();''';
-    final asyncPrefix = state == StateManagement.bloc ? '' : 'await ';
     return '''
 import 'dart:async';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/secure_storage_service.dart';
 import '../../../lib/core/services/session_manager.dart';
 
 void main() {
   test(
     'SessionManager stores tokens securely and emits expiry on clearSession',
     () async {
-      SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
-$prefSetup
-      final sessionManager = SessionManager(prefManager);
+      final storage = SecureStorageService();
+      await storage.init();
+      final sessionManager = SessionManager(storage);
       addTearDown(sessionManager.dispose);
 
       await sessionManager.saveSession(
@@ -572,7 +603,7 @@ $prefSetup
 
       expect(await sessionManager.getToken(), 'access-123');
       expect(await sessionManager.getRefreshToken(), 'refresh-456');
-      expect(${asyncPrefix}sessionManager.isAuthenticated, isTrue);
+      expect(sessionManager.isAuthenticated, isTrue);
 
       final expired = Completer<void>();
       final sub = sessionManager.onSessionExpired.listen((_) {
@@ -584,7 +615,7 @@ $prefSetup
       await expired.future;
 
       expect(await sessionManager.getToken(), isNull);
-      expect(${asyncPrefix}sessionManager.isAuthenticated, isFalse);
+      expect(sessionManager.isAuthenticated, isFalse);
     },
   );
 }
@@ -592,12 +623,6 @@ $prefSetup
   }
 
   static String apiClientTest(StateManagement state, NetworkClient network) {
-    final prefSetup = state == StateManagement.bloc
-        ? '''
-    final prefs = await SharedPreferences.getInstance();
-    final prefManager = PrefManager(prefs);'''
-        : '''
-    final prefManager = PrefManager();''';
     if (network.isHttp) {
       return '''
 import 'dart:convert';
@@ -606,20 +631,19 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../lib/core/network/http_client.dart';
-import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/secure_storage_service.dart';
 import '../../../lib/core/services/session_manager.dart';
 
 void main() {
   test(
     'ApiHttpClient refreshes expired token on 401 and retries once',
     () async {
-      SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
-$prefSetup
-      final sessionManager = SessionManager(prefManager);
+      final storage = SecureStorageService();
+      await storage.init();
+      final sessionManager = SessionManager(storage);
       addTearDown(sessionManager.dispose);
       await sessionManager.saveSession(
         accessToken: 'old_token',
@@ -675,10 +699,9 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../lib/core/network/dio_client.dart';
-import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/secure_storage_service.dart';
 import '../../../lib/core/services/session_manager.dart';
 
 class _StubAdapter implements HttpClientAdapter {
@@ -703,10 +726,10 @@ void main() {
   test(
     'DioClient refreshes expired token on 401 and retries once',
     () async {
-      SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
-$prefSetup
-      final sessionManager = SessionManager(prefManager);
+      final storage = SecureStorageService();
+      await storage.init();
+      final sessionManager = SessionManager(storage);
       addTearDown(sessionManager.dispose);
       await sessionManager.saveSession(
         accessToken: 'old_token',
@@ -766,10 +789,10 @@ $prefSetup
   test(
     'DioClient clears session and emits expiry when refresh fails',
     () async {
-      SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
-$prefSetup
-      final sessionManager = SessionManager(prefManager);
+      final storage = SecureStorageService();
+      await storage.init();
+      final sessionManager = SessionManager(storage);
       addTearDown(sessionManager.dispose);
       await sessionManager.saveSession(
         accessToken: 'old_token',

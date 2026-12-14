@@ -26,22 +26,24 @@ class AppSettingsState {
 ''';
 
   static String blocCubit() => '''
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/localization/app_strings.dart';
-import '../../../core/services/pref_manager.dart';
+import '../../../core/services/secure_storage_service.dart';
 import 'app_settings_state.dart';
 
 class AppSettingsCubit extends Cubit<AppSettingsState> {
-  AppSettingsCubit(this._prefManager) : super(_initialState(_prefManager));
+  AppSettingsCubit(this._storage) : super(_initialState(_storage));
 
-  final PrefManager _prefManager;
+  final SecureStorageService _storage;
 
-  static AppSettingsState _initialState(PrefManager prefManager) {
+  static AppSettingsState _initialState(SecureStorageService storage) {
     try {
-      final savedTheme = prefManager.getString(PrefKeys.themeMode);
-      final savedLang = prefManager.getString(PrefKeys.languageCode);
+      final savedTheme = storage.getString(StorageKeys.themeMode);
+      final savedLang = storage.getString(StorageKeys.languageCode);
 
       final themeMode =
           savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
@@ -61,17 +63,21 @@ class AppSettingsCubit extends Cubit<AppSettingsState> {
 
   void toggleTheme(bool dark) {
     emit(state.copyWith(themeMode: dark ? ThemeMode.dark : ThemeMode.light));
-    _prefManager.saveString(
-      PrefKeys.themeMode,
-      dark ? 'dark' : 'light',
+    unawaited(
+      _storage.saveString(
+        StorageKeys.themeMode,
+        dark ? 'dark' : 'light',
+      ),
     );
   }
 
   void changeLocale(Locale locale) {
     emit(state.copyWith(locale: locale));
-    _prefManager.saveString(
-      PrefKeys.languageCode,
-      locale.languageCode,
+    unawaited(
+      _storage.saveString(
+        StorageKeys.languageCode,
+        locale.languageCode,
+      ),
     );
   }
 }
@@ -83,23 +89,27 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../../core/localization/app_strings.dart';
-import '../../../core/services/pref_manager.dart';
+import '../../../core/services/secure_storage_service.dart';
 
 class AppSettingsController extends GetxController {
-  final PrefManager _prefManager = Get.find<PrefManager>();
+  final SecureStorageService _storage = Get.find<SecureStorageService>();
   final themeMode = ThemeMode.light.obs;
   final locale = const Locale('en', 'US').obs;
 
   @override
   void onInit() {
     super.onInit();
-    loadFromPrefs();
+    unawaited(loadFromStorage());
   }
 
-  Future<void> loadFromPrefs() async {
+  Future<void> loadFromStorage() async {
     try {
-      final savedTheme = await _prefManager.getString(PrefKeys.themeMode);
-      final savedLang = await _prefManager.getString(PrefKeys.languageCode);
+      final savedTheme =
+          _storage.getString(StorageKeys.themeMode) ??
+          await _storage.readAsync(StorageKeys.themeMode);
+      final savedLang =
+          _storage.getString(StorageKeys.languageCode) ??
+          await _storage.readAsync(StorageKeys.languageCode);
 
       if (savedTheme != null) {
         themeMode.value =
@@ -115,37 +125,43 @@ class AppSettingsController extends GetxController {
         await Get.updateLocale(newLocale);
       }
     } catch (_) {
-      // Use defaults if preferences are unavailable.
+      // Use defaults if secure storage is unavailable.
     }
   }
 
   void toggleTheme(bool dark) {
     themeMode.value = dark ? ThemeMode.dark : ThemeMode.light;
     Get.changeThemeMode(themeMode.value);
-    _prefManager.saveString(
-      PrefKeys.themeMode,
-      dark ? 'dark' : 'light',
+    unawaited(
+      _storage.saveString(
+        StorageKeys.themeMode,
+        dark ? 'dark' : 'light',
+      ),
     );
   }
 
   void changeLocale(Locale value) {
     locale.value = value;
     unawaited(Get.updateLocale(value));
-    _prefManager.saveString(
-      PrefKeys.languageCode,
-      value.languageCode,
+    unawaited(
+      _storage.saveString(
+        StorageKeys.languageCode,
+        value.languageCode,
+      ),
     );
   }
 }
 ''';
 
   static String riverpodNotifier() => '''
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
 import '../../../core/localization/app_strings.dart';
-import '../../../core/services/pref_manager.dart';
+import '../../../core/services/secure_storage_service.dart';
 
 /// Immutable state class for app settings.
 class AppSettingsState {
@@ -191,12 +207,16 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   @override
   AppSettingsState build() => const AppSettingsState();
 
-  PrefManager get _prefManager => ref.read(prefManagerProvider);
+  SecureStorageService get _storage => ref.read(secureStorageProvider);
 
-  Future<void> loadFromPrefs() async {
+  Future<void> loadFromStorage() async {
     try {
-      final savedTheme = await _prefManager.getString(PrefKeys.themeMode);
-      final savedLang = await _prefManager.getString(PrefKeys.languageCode);
+      final savedTheme =
+          _storage.getString(StorageKeys.themeMode) ??
+          await _storage.readAsync(StorageKeys.themeMode);
+      final savedLang =
+          _storage.getString(StorageKeys.languageCode) ??
+          await _storage.readAsync(StorageKeys.languageCode);
 
       final themeMode =
           savedTheme == 'dark' ? ThemeMode.dark : ThemeMode.light;
@@ -219,23 +239,33 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     state = state.copyWith(
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
     );
-    _prefManager.saveString(
-      PrefKeys.themeMode,
-      dark ? 'dark' : 'light',
+    unawaited(
+      _storage.saveString(
+        StorageKeys.themeMode,
+        dark ? 'dark' : 'light',
+      ),
     );
   }
 
   /// Set the theme mode directly.
   void setThemeMode(ThemeMode mode) {
     state = state.copyWith(themeMode: mode);
+    unawaited(
+      _storage.saveString(
+        StorageKeys.themeMode,
+        mode == ThemeMode.dark ? 'dark' : 'light',
+      ),
+    );
   }
 
   /// Change the app locale.
   void changeLocale(Locale locale) {
     state = state.copyWith(locale: locale);
-    _prefManager.saveString(
-      PrefKeys.languageCode,
-      locale.languageCode,
+    unawaited(
+      _storage.saveString(
+        StorageKeys.languageCode,
+        locale.languageCode,
+      ),
     );
   }
 

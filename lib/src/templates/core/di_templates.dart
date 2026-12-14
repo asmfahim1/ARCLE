@@ -31,9 +31,10 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../env/env.dart';
 import '../network/api_service.dart';
 $clientImport
+import '../services/error_reporter.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
-import '../services/pref_manager.dart';
+import '../services/secure_storage_service.dart';
 import '../services/session_manager.dart';
 import '../../features/settings/presentation/app_settings_controller.dart';
 
@@ -42,12 +43,16 @@ class AppDi {
     // Environment config (base URLs, flavor, feature toggles).
     Get.put(env, permanent: true);
 
-    // Local storage used by SessionManager and other services.
-    final prefManager = PrefManager();
-    Get.put(prefManager, permanent: true);
+    // Structured runtime error reporter (console/AppLogger by default).
+    Get.put<ErrorReporter>(const DebugErrorReporter(), permanent: true);
+
+    // Unified encrypted local storage used across sessions and app caches.
+    final storage = SecureStorageService();
+    await storage.init();
+    Get.put(storage, permanent: true);
 
     // Session/auth data for API calls and app state.
-    final sessionManager = SessionManager(prefManager);
+    final sessionManager = SessionManager(storage);
     Get.put(sessionManager, permanent: true);
 
     // Network stack shared across repositories.
@@ -67,7 +72,7 @@ class AppDi {
 
     // App-wide settings controller (theme/locale) used by App widget.
     Get.put(AppSettingsController(), permanent: true);
-    await Get.find<AppSettingsController>().loadFromPrefs();
+    await Get.find<AppSettingsController>().loadFromStorage();
   }
 }
 ''';
@@ -79,17 +84,20 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../env/env.dart';
 import '../network/api_service.dart';
 $clientImport
+import '../services/error_reporter.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
-import '../services/pref_manager.dart';
+import '../services/secure_storage_service.dart';
 import '../services/session_manager.dart';
 import '../../features/settings/presentation/app_settings_provider.dart';
 import 'providers.dart';
 
 class AppDi {
   Future<ProviderContainer> register(Env env) async {
-    final prefManager = PrefManager();
-    final sessionManager = SessionManager(prefManager);
+    const errorReporter = DebugErrorReporter();
+    final storage = SecureStorageService();
+    await storage.init();
+    final sessionManager = SessionManager(storage);
     $clientCreate
     final apiService = ApiService(apiClient);
     final permissionService = PermissionService();
@@ -100,7 +108,8 @@ class AppDi {
     final container = ProviderContainer(
       overrides: [
         envProvider.overrideWithValue(env),
-        prefManagerProvider.overrideWithValue(prefManager),
+        errorReporterProvider.overrideWithValue(errorReporter),
+        secureStorageProvider.overrideWithValue(storage),
         sessionManagerProvider.overrideWithValue(sessionManager),
         apiServiceProvider.overrideWithValue(apiService),
         permissionServiceProvider.overrideWithValue(permissionService),
@@ -108,7 +117,7 @@ class AppDi {
       ],
     );
 
-    await container.read(appSettingsProvider.notifier).loadFromPrefs();
+    await container.read(appSettingsProvider.notifier).loadFromStorage();
     return container;
   }
 }
@@ -121,9 +130,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../network/api_service.dart';
 import '../env/env.dart';
+import '../services/error_reporter.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
-import '../services/pref_manager.dart';
+import '../services/secure_storage_service.dart';
 import '../services/session_manager.dart';
 // arcle:feature_imports
 
@@ -139,14 +149,19 @@ final envProvider = Provider<Env>((ref) {
   throw UnimplementedError('Env is not initialized. Call AppDi.register() first.');
 });
 
+/// Structured error reporter provider.
+final errorReporterProvider = Provider<ErrorReporter>((ref) {
+  return const DebugErrorReporter();
+});
+
 /// Session manager for handling authentication state and tokens.
 final sessionManagerProvider = Provider<SessionManager>((ref) {
   throw UnimplementedError('SessionManager is not initialized. Call AppDi.register() first.');
 });
 
-/// Preference manager for persistent key-value storage.
-final prefManagerProvider = Provider<PrefManager>((ref) {
-  throw UnimplementedError('PrefManager is not initialized. Call AppDi.register() first.');
+/// Encrypted key-value storage provider.
+final secureStorageProvider = Provider<SecureStorageService>((ref) {
+  throw UnimplementedError('SecureStorageService is not initialized. Call AppDi.register() first.');
 });
 
 /// API service for making HTTP requests.
@@ -179,14 +194,26 @@ Future<void> configureDependencies() async => getIt.init();
 
   static String blocInjectableModule() => '''
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:injectable/injectable.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/error_reporter.dart';
+import '../services/secure_storage_service.dart';
 
 @module
 abstract class AppModule {
+  @lazySingleton
+  FlutterSecureStorage get secureStorage => const FlutterSecureStorage();
+
   @preResolve
-  Future<SharedPreferences> get prefs async =>
-      SharedPreferences.getInstance();
+  Future<SecureStorageService> get storageService async {
+    final service = SecureStorageService(secureStorage);
+    await service.init();
+    return service;
+  }
+
+  @lazySingleton
+  ErrorReporter get errorReporter => const DebugErrorReporter();
 
   @lazySingleton
   FlutterLocalNotificationsPlugin get notificationsPlugin =>
@@ -204,29 +231,34 @@ abstract class AppModule {
     return '''
 // GENERATED CODE - Fallback stub until build_runner regenerates injection.config.dart.
 import 'package:get_it/get_it.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/demo/data/repositories/demo_repository_impl.dart';
+import '../../features/demo/data/sources/demo_remote_data_source.dart';
+import '../../features/demo/domain/repositories/demo_repository.dart';
+import '../../features/demo/domain/usecases/check_auth_usecase.dart';
+import '../../features/demo/domain/usecases/get_users_usecase.dart';
+import '../../features/demo/domain/usecases/login_usecase.dart';
+import '../../features/demo/domain/usecases/logout_usecase.dart';
 import '../../features/settings/presentation/app_settings_cubit.dart';
 import '../network/api_service.dart';
 $clientImport
+import '../services/error_reporter.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
-import '../services/pref_manager.dart';
+import '../services/secure_storage_service.dart';
 import '../services/session_manager.dart';
 import 'injectable_module.dart';
 
 extension GetItInjectableX on GetIt {
   Future<GetIt> init() async {
     final module = _StubAppModule();
-    registerSingletonAsync<SharedPreferences>(() => module.prefs);
-    registerLazySingleton<PrefManager>(
-      () => PrefManager(this<SharedPreferences>()),
-    );
+    registerLazySingleton<ErrorReporter>(() => module.errorReporter);
+    registerSingletonAsync<SecureStorageService>(() => module.storageService);
     registerLazySingleton<SessionManager>(
-      () => SessionManager(this<PrefManager>()),
+      () => SessionManager(this<SecureStorageService>()),
     );
     registerLazySingleton<AppSettingsCubit>(
-      () => AppSettingsCubit(this<PrefManager>()),
+      () => AppSettingsCubit(this<SecureStorageService>()),
     );
     registerLazySingleton<$clientClass>(
       () => $clientClass(this<SessionManager>()),
@@ -237,6 +269,25 @@ extension GetItInjectableX on GetIt {
     registerLazySingleton<PermissionService>(PermissionService.new);
     registerLazySingleton<NotificationService>(
       () => NotificationService(module.notificationsPlugin),
+    );
+    registerFactory<DemoRemoteDataSource>(
+      () => DemoRemoteDataSource(this<ApiService>()),
+    );
+    registerLazySingleton<DemoRepository>(
+      () => DemoRepositoryImpl(
+        this<DemoRemoteDataSource>(),
+        this<SessionManager>(),
+      ),
+    );
+    registerFactory<LoginUseCase>(() => LoginUseCase(this<DemoRepository>()));
+    registerFactory<LogoutUseCase>(
+      () => LogoutUseCase(this<DemoRepository>()),
+    );
+    registerFactory<GetUsersUseCase>(
+      () => GetUsersUseCase(this<DemoRepository>()),
+    );
+    registerFactory<CheckAuthUseCase>(
+      () => CheckAuthUseCase(this<DemoRepository>()),
     );
     return this;
   }

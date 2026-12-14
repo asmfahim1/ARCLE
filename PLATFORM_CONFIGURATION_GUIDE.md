@@ -63,14 +63,16 @@ All included dependencies support both platforms:
 
 | Dependency | Purpose | Android | iOS |
 |-----------|---------|---------|-----|
-| **dio** | HTTP client | ✅ | ✅ |
-| **shared_preferences** | Key-value storage | ✅ | ✅ |
+| **dio** / **http** | HTTP networking client | ✅ | ✅ |
+| **flutter_secure_storage** | Encrypted key-value storage (`SecureStorageService`) | ✅ | ✅ |
 | **permission_handler** | Runtime permissions | ✅ (Info.plist required) | ✅ (Info.plist required) |
 | **flutter_local_notifications** | Local notifications | ✅ | ✅ (Config required) |
 | **timezone** | Timezone handling | ✅ | ✅ |
 | **google_fonts** | Dynamic fonts | ✅ | ✅ |
 | **flutter_svg** | SVG rendering | ✅ | ✅ |
 | **intl** | Internationalization | ✅ | ✅ |
+
+> **Opt-in Native Android Flavors**: Pass `--native-flavors` to `arcle create` to generate Android `productFlavors` (`stag` with `.stag` applicationIdSuffix and `prod`). When `productFlavors` are present, `arcle build apk` / `appbundle` automatically passes `--flavor=stag|prod` alongside `--dart-define=FLAVOR=...`.
 
 ## 🚀 Platform-Specific Build Commands
 

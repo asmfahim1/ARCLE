@@ -234,10 +234,8 @@ class ProjectHealthValidator {
     final networkDep = hasHttp ? 'http' : 'dio';
     final requiredDependencies = <String>[
       networkDep,
-      'shared_preferences',
       'flutter_secure_storage',
       'permission_handler',
-      'dartz',
       'flutter_local_notifications',
       'timezone',
       'google_fonts',

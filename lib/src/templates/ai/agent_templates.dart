@@ -130,7 +130,7 @@ See `.ai/coding-rules.md`, `.ai/architecture-rules.md`, and `.ai/security-rules.
 - **Focused Use Cases**: One use case class per distinct business operation. Keep business logic in domain use cases, never in widgets or presentation controllers.
 - **Model vs Entity Separation**: Data transfer objects / API response models live in `data/model/` and serialize via `fromJson`/`toJson`. Domain entities live in `domain/entity/` and represent core business concepts without serialization baggage.
 - **Independent Lifecycles**: Separate screen-level controllers, BLoCs, providers, or notifiers when independent responsibilities and lifecycles justify it.
-- **Repository Pattern**: Repository interfaces live in `domain/repository/`, implementations live in `data/repository/`. Return `Either<Failure, T>` using the `Result` type alias. Never throw unhandled exceptions from repositories.
+- **Repository Pattern**: Repository interfaces live in `domain/repository/`, implementations live in `data/repository/`. Return `Result<T>` (`Success` / `Failure`). Never throw unhandled exceptions from repositories.
 
 ## Naming Conventions
 
@@ -141,6 +141,7 @@ See `.ai/coding-rules.md`, `.ai/architecture-rules.md`, and `.ai/security-rules.
 | Repository Interface | `_repository.dart` |
 | Repository Implementation | `_repository_impl.dart` |
 | Remote Source | `_remote_source.dart` |
+| Local Source | `_local_source.dart` |
 | Use Case | `_usecase.dart` |
 | Screen | `_screen.dart` |
 | Widget | `_card.dart` / `_widget.dart` |
@@ -153,7 +154,7 @@ $stateSpecificRules
 
 - One feature = one directory under `lib/features/`
 - Do not put business logic in Widgets or Pages
-- Use Result<T> / Either for error handling
+- Use sealed `Result<T>` (`Success` / `Failure`) for error handling
 - Repository interfaces live in domain, implementations in data
 ''';
   }
@@ -181,7 +182,7 @@ Before designing or building ANY UI screen, form, card, or component:
    - `lib/core/theme_manager/`: `AppColors` (semantic & dynamic theme helpers), `Dimensions` (responsive sizing & spacing), and `AppTheme`.
    - `lib/core/localization/`: Localization extension (`context.tr('key')` / `AppLocalizations`) and JSON translation keys.
    - `lib/core/utils/`: `AppValidators` for form validation, `AppDialogs` for user feedback, helpers, and formatters.
-   - `lib/core/services/`: `PrefManager` and `SessionManager` for persistence and session state.
+   - `lib/core/services/`: `SecureStorageService`, `SessionManager`, and `ErrorReporter` for encrypted persistence, session state, and error reporting.
 2. **Reuse Before Creating (Example: Forms & Screens)**:
    - When asked to create a screen (such as a login screen with dropdown, textfields, remember-me checkbox, and login button), you MUST check `lib/core/common_widgets/` first and use `CommonDropdown`, `CommonTextField`, `CommonCheckbox`, `CommonButton`, and `CommonLoader` instead of writing raw `DropdownButton`, `TextField`, `Checkbox`, `ElevatedButton`, or creating custom one-offs.
    - If existing core elements can fulfill the design requirement, ALWAYS use them.
@@ -222,7 +223,7 @@ A `_screen.dart` file must stay thin and declarative:
 ## Repository Pattern
 
 - Use cases call repository interfaces (not implementations)
-- Repositories return `Either<Failure, T>` using the `Result` type alias
+- Repositories return `Result<T>` (`Success` / `Failure`)
 - Never throw exceptions from repositories — convert to Failures
 
 ## State Management: ${state.label}
@@ -255,7 +256,7 @@ These rules apply to ALL code written in this project, including AI-generated co
 - ❌ No API keys, tokens, passwords, or secrets in source code
 - ❌ No secrets in comments
 - ✅ Use environment configuration via `lib/core/env/` for all environment-specific values
-- ✅ Use `flutter_secure_storage` (`SessionManager`) for sensitive tokens/secrets and `PrefManager` for non-sensitive preferences
+- ✅ Use `flutter_secure_storage` via `SecureStorageService` and `SessionManager` for encrypted persistence, session tokens, and sensitive secrets
 
 ## Token Handling
 
@@ -430,7 +431,7 @@ Before designing or building ANY UI screen, form, card, or component:
    - `lib/core/theme_manager/`: `AppColors` (semantic & dynamic theme helpers), `Dimensions` (responsive sizing & spacing), and `AppTheme`.
    - `lib/core/localization/`: Localization extension (`context.tr('key')` / `AppLocalizations`) and JSON translation keys.
    - `lib/core/utils/`: `AppValidators` for form validation, `AppDialogs` for user feedback, helpers, and formatters.
-   - `lib/core/services/`: `PrefManager` and `SessionManager` for persistence and session state.
+   - `lib/core/services/`: `SecureStorageService`, `SessionManager`, and `ErrorReporter` for encrypted persistence, session state, and error reporting.
 2. **Reuse Before Creating (Example: Forms & Screens)**:
    - When asked to create a screen (such as a login screen with dropdown, textfields, remember-me checkbox, and login button), you MUST check `lib/core/common_widgets/` first and use `CommonDropdown`, `CommonTextField`, `CommonCheckbox`, `CommonButton`, and `CommonLoader` instead of writing raw `DropdownButton`, `TextField`, `Checkbox`, `ElevatedButton`, or creating custom one-offs.
    - If existing core elements can fulfill the design requirement, ALWAYS use them.
@@ -449,7 +450,7 @@ Before designing or building ANY UI screen, form, card, or component:
 ## $section. Clean Architecture Standards
 
 - Strictly enforce layer boundaries: `Presentation → Domain ← Data`.
-- **Data Layer**: Models (`_model.dart`), sources (`_remote_source.dart`), and repository implementations (`_repository_impl.dart`). Can only depend on Domain interfaces. Must NEVER import Presentation.
+- **Data Layer**: Models (`_model.dart`), remote/local sources (`_remote_source.dart`, `_local_source.dart`), and repository implementations (`_repository_impl.dart`). Can only depend on Domain interfaces. Must NEVER import Presentation.
 - **Domain Layer**: Pure Dart only. Entities (`_entity.dart`), repository interfaces (`_repository.dart`), use cases (`_usecase.dart`). Must NEVER depend on Data or Presentation layers.
 - **Presentation Layer**: Pages, widgets, and state holders (${state.label}). Can only depend on Domain use cases. Must NEVER import Data layer directly.
 - **Screen Componentization**: Keep `_screen.dart` files thin and declarative. Compose named sub-widgets in `build()`; extract sub-widgets to `presentation/widgets/`, enums/constants to `presentation/resources/`, and non-trivial UI logic to controllers.

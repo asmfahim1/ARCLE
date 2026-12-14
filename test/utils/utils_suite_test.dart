@@ -110,6 +110,26 @@ flutter:
         expect(removed, isNot(contains('assets/langs/')));
       },
     );
+
+    test('preserves CRLF endings and expands inline dependency maps', () {
+      const crlfInput =
+          'name: crlf_app # trailing note\r\n'
+          'version: 1.0.0\r\n'
+          'dependencies: {}\r\n'
+          'dev_dependencies: { test: ^1.25.0 }\r\n';
+      expect(PubspecEditor.readValue(crlfInput, 'name'), 'crlf_app');
+
+      var edited = PubspecEditor.addDependency(crlfInput, 'dio', '^5.7.0');
+      edited = PubspecEditor.addDevDependency(edited, 'mocktail', '^1.0.4');
+
+      expect(edited, contains('\r\n'));
+      expect(edited, isNot(contains('dependencies: {}')));
+      expect(edited, contains('dependencies:\r\n  dio: ^5.7.0'));
+      expect(
+        edited,
+        contains('dev_dependencies:\r\n  mocktail: ^1.0.4\r\n  test: ^1.25.0'),
+      );
+    });
   });
 
   group('DartImportNormalizer', () {

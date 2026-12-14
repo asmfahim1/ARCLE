@@ -5,6 +5,7 @@ import 'package:arcle/src/generators/state/common_project_files.dart';
 import 'package:arcle/src/state_management.dart';
 import 'package:arcle/src/templates/app_templates.dart';
 import 'package:arcle/src/templates/core/route_templates.dart';
+import 'package:arcle/src/templates/core/utils_templates.dart';
 import 'package:arcle/src/templates/feature_templates.dart';
 import 'package:arcle/src/ui/cli_ui.dart';
 import 'package:arcle/src/utils/console.dart';
@@ -114,6 +115,18 @@ void main() {
           final feature = FeatureTemplates.files(state, 'orders');
           expect(
             feature.containsKey(
+              'lib/features/orders/data/source/orders_local_source.dart',
+            ),
+            isTrue,
+          );
+          expect(
+            feature.containsKey(
+              'test/features/orders/data/source/orders_local_source_test.dart',
+            ),
+            isTrue,
+          );
+          expect(
+            feature.containsKey(
               'test/features/orders/data/model/orders_model_test.dart',
             ),
             isTrue,
@@ -210,8 +223,47 @@ dependencies {
             manifest.readAsStringSync(),
             contains('android:allowBackup="false"'),
           );
+          expect(pubspec, contains('flutter_secure_storage'));
+          expect(pubspec, isNot(contains('shared_preferences')));
+          expect(pubspec, isNot(contains('dartz')));
+          expect(
+            File(
+              '${tempDir.path}${Platform.pathSeparator}.arcle${Platform.pathSeparator}manifest.json',
+            ).existsSync(),
+            isTrue,
+          );
         } finally {
           tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
+
+    test(
+      'Wave 2 scaffold emits sealed Result, SecureStorageService, ErrorReporter, and AppNavigator without dartz/shared_preferences',
+      () {
+        expect(
+          UtilsTemplates.utilsResult(),
+          contains('sealed class Result<T>'),
+        );
+        expect(UtilsTemplates.utilsResult(), isNot(contains('dartz')));
+        for (final state in StateManagement.values) {
+          final common = buildCommonProjectFiles(state);
+          expect(
+            common.containsKey('lib/core/services/secure_storage_service.dart'),
+            isTrue,
+          );
+          expect(
+            common.containsKey('lib/core/services/error_reporter.dart'),
+            isTrue,
+          );
+          expect(
+            common.containsKey('lib/core/route_handler/app_navigator.dart'),
+            isTrue,
+          );
+          expect(
+            common.containsKey('lib/core/services/pref_manager.dart'),
+            isFalse,
+          );
         }
       },
     );

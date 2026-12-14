@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:io/io.dart';
 
+import '../generators/platform_config_patcher.dart';
 import '../ui/cli_ui.dart';
 import '../utils/cli_options.dart';
 import '../utils/console.dart';
@@ -264,6 +265,11 @@ class BuildCommand {
       ui.info('This may take a few minutes...');
 
       final args = ['build', target, '--$mode'];
+      final hasNativeFlavor = _hasNativeFlavor(targetDir, target, buildEnv);
+      if (hasNativeFlavor) {
+        args.add('--flavor=$buildEnv');
+        ui.step('FLAVOR  ', buildEnv);
+      }
       if (envFile.existsSync()) {
         args.add('--dart-define-from-file=.env');
         ui.step('DEFINES ', 'Injected --dart-define-from-file=.env');
@@ -323,6 +329,7 @@ class BuildCommand {
           mode,
           ui,
           env: buildEnv,
+          flavor: hasNativeFlavor ? buildEnv : null,
           versionName: selectedVersionName,
         );
       } else if (target == 'ipa') {
@@ -416,9 +423,10 @@ class BuildCommand {
     String mode,
     CliUi ui, {
     String? env,
+    String? flavor,
     String? versionName,
   }) {
-    final apkFile = _findApkFile(targetDir, mode);
+    final apkFile = _findApkFile(targetDir, mode, flavor: flavor);
     if (apkFile == null) {
       ui.warn('APK not found at expected output locations; skipping rename.');
       return null;
@@ -514,8 +522,18 @@ class BuildCommand {
     return true;
   }
 
-  File? _findApkFile(Directory targetDir, String mode) {
-    final candidates = [
+  File? _findApkFile(Directory targetDir, String mode, {String? flavor}) {
+    final candidates = <String>[
+      if (flavor != null && flavor.isNotEmpty) ...[
+        _join(
+          targetDir.path,
+          'build/app/outputs/flutter-apk/app-$flavor-$mode.apk',
+        ),
+        _join(
+          targetDir.path,
+          'build/app/outputs/apk/$flavor/$mode/app-$flavor-$mode.apk',
+        ),
+      ],
       _join(targetDir.path, 'build/app/outputs/flutter-apk/app-$mode.apk'),
       _join(targetDir.path, 'build/app/outputs/apk/$mode/app-$mode.apk'),
     ];
@@ -524,6 +542,19 @@ class BuildCommand {
       if (file.existsSync()) return file;
     }
     return null;
+  }
+
+  bool _hasNativeFlavor(Directory targetDir, String target, String flavor) {
+    if (target == 'ipa') {
+      final scheme = File(
+        _join(
+          targetDir.path,
+          'ios/Runner.xcodeproj/xcshareddata/xcschemes/$flavor.xcscheme',
+        ),
+      );
+      return scheme.existsSync();
+    }
+    return PlatformConfigPatcher.hasAndroidFlavor(targetDir, flavor);
   }
 
   String? _extractYamlValue(String content, String key) {

@@ -7,14 +7,12 @@ class PubspecEditor {
   const PubspecEditor._();
 
   static String? readValue(String content, String key) {
+    final normalized = content.replaceAll('\r\n', '\n');
     final regex = RegExp('^$key\\s*:\\s*(.+)\$', multiLine: true);
-    final match = regex.firstMatch(content);
+    final match = regex.firstMatch(normalized);
     if (match == null) return null;
     var value = match.group(1)!.trim();
-    final commentIndex = value.indexOf('#');
-    if (commentIndex >= 0) {
-      value = value.substring(0, commentIndex).trim();
-    }
+    value = _stripInlineComment(value);
     if ((value.startsWith("'") && value.endsWith("'")) ||
         (value.startsWith('"') && value.endsWith('"'))) {
       value = value.substring(1, value.length - 1);
@@ -31,15 +29,7 @@ class PubspecEditor {
     String name, {
     String sdk = 'flutter',
   }) {
-    final lines = content.split('\n');
-    final sectionIdx = _findSectionIndex(lines, 'dependencies');
-    if (sectionIdx == -1) return content;
-    if (_hasPackageInSection(lines, sectionIdx, name)) return content;
-
-    final indent = _detectIndent(lines, sectionIdx);
-    lines.insert(sectionIdx + 1, '$indent$name:');
-    lines.insert(sectionIdx + 2, '$indent  sdk: $sdk');
-    return lines.join('\n');
+    return _addToSection(content, 'dependencies', name, 'sdk:$sdk');
   }
 
   static String addDevDependency(String content, String name, String version) {
@@ -47,31 +37,38 @@ class PubspecEditor {
   }
 
   static String updateSdkConstraint(String content, String constraint) {
+    final eol = content.contains('\r\n') ? '\r\n' : '\n';
+    final normalized = content.replaceAll('\r\n', '\n');
     final patterns = [
       RegExp(r'''sdk:\s*["']?>=?3\.\d+\.\d+\s*<?\s*\d+\.\d+\.\d+["']?'''),
       RegExp(r'''sdk:\s*["']?\^3\.\d+\.\d+["']?'''),
       RegExp(r'''sdk:\s*["']?>=3\.[0-9]+["']?'''),
     ];
-    var updated = content;
+    var updated = normalized;
     for (final pattern in patterns) {
       if (pattern.hasMatch(updated)) {
         updated = updated.replaceAll(pattern, 'sdk: "$constraint"');
         break;
       }
     }
-    return updated;
+    return _restoreEol(updated, eol);
   }
 
   static String replaceVersion(String content, String nextVersion) {
+    final eol = content.contains('\r\n') ? '\r\n' : '\n';
+    final normalized = content.replaceAll('\r\n', '\n');
     final pattern = RegExp(r'^version\s*:\s*.+$', multiLine: true);
-    if (!pattern.hasMatch(content)) return content;
-    return content.replaceFirst(pattern, 'version: $nextVersion');
+    if (!pattern.hasMatch(normalized)) return content;
+    final updated = normalized.replaceFirst(pattern, 'version: $nextVersion');
+    return _restoreEol(updated, eol);
   }
 
   static String ensureAssets(String content, List<String> assetPaths) {
-    final lines = content.split('\n');
+    final eol = content.contains('\r\n') ? '\r\n' : '\n';
+    final normalized = content.replaceAll('\r\n', '\n');
+    final lines = normalized.split('\n');
     final flutterIndex = lines.indexWhere(
-      (line) => line.trim() == 'flutter:' && !line.startsWith(' '),
+      (line) => _isTopLevelSectionHeader(line, 'flutter'),
     );
     if (flutterIndex == -1) return content;
 
@@ -89,7 +86,7 @@ class PubspecEditor {
 
     final updatedLines = <String>[...cleaned];
     final updatedFlutterIndex = updatedLines.indexWhere(
-      (line) => line.trim() == 'flutter:' && !line.startsWith(' '),
+      (line) => _isTopLevelSectionHeader(line, 'flutter'),
     );
     if (updatedFlutterIndex == -1) return content;
 
@@ -120,7 +117,7 @@ class PubspecEditor {
         '${flutterIndent}assets:',
         for (final path in assetPaths) '$assetIndent- $path',
       ]);
-      return updatedLines.join('\n');
+      return _restoreEol(updatedLines.join('\n'), eol);
     }
 
     var insertAfter = assetsIndex + 1;
@@ -136,7 +133,7 @@ class PubspecEditor {
         break;
       }
       if (trimmedLeft.startsWith('-')) {
-        existing.add(trimmedLeft.substring(1).trim());
+        existing.add(_stripInlineComment(trimmedLeft.substring(1).trim()));
         insertAfter = i + 1;
       } else if (trimmedLeft.isEmpty) {
         continue;
@@ -146,21 +143,25 @@ class PubspecEditor {
     }
 
     final toAdd = assetPaths.where((p) => !existing.contains(p)).toList();
-    if (toAdd.isEmpty) return updatedLines.join('\n');
+    if (toAdd.isEmpty) return content;
 
     updatedLines.insertAll(insertAfter, [
       for (final path in toAdd) '$assetIndent- $path',
     ]);
-    return updatedLines.join('\n');
+    return _restoreEol(updatedLines.join('\n'), eol);
   }
 
   static String removeAsset(String content, String assetPath) {
-    final lines = content.split('\n');
+    final eol = content.contains('\r\n') ? '\r\n' : '\n';
+    final normalized = content.replaceAll('\r\n', '\n');
+    final lines = normalized.split('\n');
     final filtered = lines.where((line) {
       final t = line.trim();
       return t != '- $assetPath' && t != '-$assetPath';
     }).toList();
-    return filtered.length < lines.length ? filtered.join('\n') : content;
+    return filtered.length < lines.length
+        ? _restoreEol(filtered.join('\n'), eol)
+        : content;
   }
 
   static String _addToSection(
@@ -169,20 +170,31 @@ class PubspecEditor {
     String name,
     String version,
   ) {
-    final lines = content.split('\n');
+    final eol = content.contains('\r\n') ? '\r\n' : '\n';
+    final normalized = content.replaceAll('\r\n', '\n');
+    final lines = normalized.split('\n');
     final sectionIdx = _findSectionIndex(lines, sectionName);
     if (sectionIdx == -1) return content;
-    if (_hasPackageInSection(lines, sectionIdx, name)) return content;
+
+    final inlineExpanded = _expandInlineMapSection(
+      lines,
+      sectionIdx,
+      sectionName,
+    );
+    if (_hasPackageInSection(lines, sectionIdx, name)) {
+      return inlineExpanded ? _restoreEol(lines.join('\n'), eol) : content;
+    }
 
     final indent = _detectIndent(lines, sectionIdx);
-    if (version == 'sdk:flutter') {
+    if (version.startsWith('sdk:')) {
+      final sdk = version.substring(4);
       lines.insert(sectionIdx + 1, '$indent$name:');
-      lines.insert(sectionIdx + 2, '$indent  sdk: flutter');
-      return lines.join('\n');
+      lines.insert(sectionIdx + 2, '$indent  sdk: $sdk');
+      return _restoreEol(lines.join('\n'), eol);
     }
     final formattedVersion = _formatYamlScalarVersion(version);
     lines.insert(sectionIdx + 1, '$indent$name: $formattedVersion');
-    return lines.join('\n');
+    return _restoreEol(lines.join('\n'), eol);
   }
 
   static String _formatYamlScalarVersion(String version) {
@@ -201,8 +213,41 @@ class PubspecEditor {
 
   static int _findSectionIndex(List<String> lines, String sectionName) {
     return lines.indexWhere(
-      (line) => line.trim() == '$sectionName:' && !line.startsWith(' '),
+      (line) => _isTopLevelSectionHeader(line, sectionName),
     );
+  }
+
+  static bool _isTopLevelSectionHeader(String line, String sectionName) {
+    if (line.startsWith(' ') || line.startsWith('\t')) return false;
+    final clean = _stripInlineComment(line).trim();
+    return clean == '$sectionName:' ||
+        clean.startsWith('$sectionName: {') ||
+        clean.startsWith('$sectionName:{');
+  }
+
+  static bool _expandInlineMapSection(
+    List<String> lines,
+    int sectionIdx,
+    String sectionName,
+  ) {
+    final header = _stripInlineComment(lines[sectionIdx]).trim();
+    final braceStart = header.indexOf('{');
+    final braceEnd = header.lastIndexOf('}');
+    if (braceStart == -1 || braceEnd <= braceStart) return false;
+
+    final inner = header.substring(braceStart + 1, braceEnd).trim();
+    lines[sectionIdx] = '$sectionName:';
+    if (inner.isEmpty) return true;
+
+    final entries = inner
+        .split(',')
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .toList();
+    for (var i = entries.length - 1; i >= 0; i--) {
+      lines.insert(sectionIdx + 1, '  ${entries[i]}');
+    }
+    return true;
   }
 
   static bool _hasPackageInSection(
@@ -216,7 +261,7 @@ class PubspecEditor {
         break;
       }
       final trimmed = line.trimLeft();
-      if (trimmed.startsWith('$packageName:') &&
+      if (RegExp('^${RegExp.escape(packageName)}\\s*:').hasMatch(trimmed) &&
           (line.length - trimmed.length) <= 4) {
         return true;
       }
@@ -233,5 +278,27 @@ class PubspecEditor {
       break;
     }
     return '  ';
+  }
+
+  static String _stripInlineComment(String value) {
+    var inSingle = false;
+    var inDouble = false;
+    for (var i = 0; i < value.length; i++) {
+      final ch = value[i];
+      if (ch == "'" && !inDouble) {
+        inSingle = !inSingle;
+      } else if (ch == '"' && !inSingle) {
+        inDouble = !inDouble;
+      } else if (ch == '#' && !inSingle && !inDouble) {
+        if (i == 0 || value[i - 1] == ' ' || value[i - 1] == '\t') {
+          return value.substring(0, i).trimRight();
+        }
+      }
+    }
+    return value;
+  }
+
+  static String _restoreEol(String content, String eol) {
+    return eol == '\r\n' ? content.replaceAll('\n', '\r\n') : content;
   }
 }

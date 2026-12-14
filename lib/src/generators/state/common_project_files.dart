@@ -86,11 +86,16 @@ Map<String, String> buildCommonProjectFiles(
     'lib/core/env/stag_env.dart': EnvTemplates.envStag(),
     'lib/core/env/local_env.dart': EnvTemplates.envLocal(),
     'lib/core/env/env_factory.dart': EnvTemplates.envFactory(),
-    'lib/core/services/pref_manager.dart': ServicesTemplates.prefManager(state),
+    'lib/core/services/secure_storage_service.dart':
+        ServicesTemplates.secureStorageService(state),
     'lib/core/services/session_manager.dart': ServicesTemplates.sessionManager(
       state,
     ),
+    'lib/core/services/error_reporter.dart': ServicesTemplates.errorReporter(),
     'lib/core/route_handler/app_routes.dart': RouteTemplates.routes(),
+    'lib/core/route_handler/app_navigator.dart': RouteTemplates.navigator(
+      state,
+    ),
     'lib/core/route_handler/app_route_observer.dart': RouteTemplates.observer(),
     'lib/core/route_handler/app_router.dart': RouteTemplates.router(state),
     'lib/core/theme_manager/app_theme.dart': ThemeTemplates.themeHandler(),

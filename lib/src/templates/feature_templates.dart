@@ -22,6 +22,8 @@ class FeatureTemplates {
       ),
       'lib/features/$snake/data/source/${snake}_remote_source.dart':
           _remoteSource(state, snake, className),
+      'lib/features/$snake/data/source/${snake}_local_source.dart':
+          _localSource(state, snake, className),
       'lib/features/$snake/data/repository/${snake}_repository_impl.dart':
           _repositoryImpl(state, snake, className),
       'lib/features/$snake/domain/entity/${snake}_entity.dart': _entity(
@@ -43,6 +45,8 @@ class FeatureTemplates {
       ),
       'test/features/$snake/data/source/${snake}_remote_source_test.dart':
           _remoteSourceTest(snake, className, network),
+      'test/features/$snake/data/source/${snake}_local_source_test.dart':
+          _localSourceTest(snake, className),
       'test/features/$snake/data/repository/${snake}_repository_impl_test.dart':
           _repositoryImplTest(snake, className),
       'test/features/$snake/domain/usecase/${snake}_usecase_test.dart':
@@ -142,6 +146,11 @@ class ${className}Model {
   final String id;
   final String title;
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+      };
+
   ${className}Entity toEntity() {
     return ${className}Entity(id: id, title: title);
   }
@@ -213,6 +222,62 @@ class ${className}RemoteSource {
 ''';
   }
 
+  static String _localSource(
+    StateManagement state,
+    String snake,
+    String className,
+  ) {
+    final injectableImport = state == StateManagement.bloc
+        ? "import 'package:injectable/injectable.dart';\n"
+        : '';
+    final injectableAnno = state == StateManagement.bloc ? '@injectable\n' : '';
+    return '''
+import 'dart:convert';
+$injectableImport
+import '../../../../core/services/secure_storage_service.dart';
+import '../model/${snake}_model.dart';
+
+/// Encrypted cache-aside local data source backed by [SecureStorageService].
+$injectableAnno
+class ${className}LocalSource {
+  ${className}LocalSource(this._storage);
+
+  static const _cacheKey = '${snake}_cache_v1';
+
+  final SecureStorageService _storage;
+
+  /// Persists serialized [$className] models in encrypted storage.
+  Future<void> cacheItems(List<${className}Model> items) async {
+    final encoded = jsonEncode(items.map((item) => item.toJson()).toList());
+    await _storage.saveString(_cacheKey, encoded);
+  }
+
+  /// Reads cached [$className] models, returning an empty list when absent.
+  List<${className}Model> getCachedItems() {
+    final raw = _storage.getString(_cacheKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map(
+            (item) => ${className}Model.fromJson(
+              Map<String, dynamic>.from(item),
+            ),
+          )
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Clears cached records for this feature.
+  Future<void> clearCache() => _storage.remove(_cacheKey);
+}
+''';
+  }
+
   static String _repositoryImpl(
     StateManagement state,
     String snake,
@@ -227,38 +292,47 @@ class ${className}RemoteSource {
     return '''
 import '../../../../core/network/api_failure.dart';
 import '../../../../core/network/result.dart';
-import 'package:dartz/dartz.dart';
 import '../../domain/entity/${snake}_entity.dart';
 import '../../domain/repository/${snake}_repository.dart';
 import '../model/${snake}_model.dart';
+import '../source/${snake}_local_source.dart';
 import '../source/${snake}_remote_source.dart';
 $injectableImport
 
 $injectableAnno
 class ${className}RepositoryImpl implements ${className}Repository {
-  ${className}RepositoryImpl(this._remote);
+  ${className}RepositoryImpl(this._remote, this._local);
 
   final ${className}RemoteSource _remote;
+  final ${className}LocalSource _local;
 
   @override
   Future<Result<List<${className}Entity>>> get${className}Data() async {
     try {
       final baseResponse = await _remote.fetchData();
       if (!baseResponse.success) {
-        return Left(ServerFailure(baseResponse.message));
+        final cached = _local.getCachedItems();
+        if (cached.isNotEmpty) {
+          return Success(cached.map((model) => model.toEntity()).toList());
+        }
+        return Failure(ServerFailure(baseResponse.message));
       }
 
       final rawList = baseResponse.data is List
           ? baseResponse.data as List
           : const <dynamic>[];
-      final entities = rawList
+      final models = rawList
           .whereType<Map<String, dynamic>>()
           .map(${className}Model.fromJson)
-          .map((model) => model.toEntity())
           .toList();
-      return Right(entities);
+      await _local.cacheItems(models);
+      return Success(models.map((model) => model.toEntity()).toList());
     } catch (e, stack) {
-      return Left(AppFailure.fromException(e, stack));
+      final cached = _local.getCachedItems();
+      if (cached.isNotEmpty) {
+        return Success(cached.map((model) => model.toEntity()).toList());
+      }
+      return Failure(AppFailure.fromException(e, stack));
     }
   }
 }
@@ -467,8 +541,10 @@ import 'package:get/get.dart';
 import '../../domain/usecase/${snake}_usecase.dart';
 import '../../domain/repository/${snake}_repository.dart';
 import '../../data/repository/${snake}_repository_impl.dart';
+import '../../data/source/${snake}_local_source.dart';
 import '../../data/source/${snake}_remote_source.dart';
 import '../../../../core/network/api_service.dart';
+import '../../../../core/services/secure_storage_service.dart';
 import '../controller/${snake}_controller.dart';
 
 class ${className}Binding extends Bindings {
@@ -479,8 +555,16 @@ class ${className}Binding extends Bindings {
         Get.find<ApiService>(),
       ),
     );
+    Get.lazyPut(
+      () => ${className}LocalSource(
+        Get.find<SecureStorageService>(),
+      ),
+    );
     Get.lazyPut<${className}Repository>(
-      () => ${className}RepositoryImpl(Get.find<${className}RemoteSource>()),
+      () => ${className}RepositoryImpl(
+        Get.find<${className}RemoteSource>(),
+        Get.find<${className}LocalSource>(),
+      ),
     );
     Get.lazyPut(() => ${className}UseCase(Get.find<${className}Repository>()));
     Get.lazyPut(() => ${className}Controller(Get.find<${className}UseCase>()));
@@ -594,6 +678,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/repository/${snake}_repository.dart';
 import '../../domain/usecase/${snake}_usecase.dart';
 import '../../data/repository/${snake}_repository_impl.dart';
+import '../../data/source/${snake}_local_source.dart';
 import '../../data/source/${snake}_remote_source.dart';
 import '../../../../core/di/providers.dart';
 import '../state/${snake}_state.dart';
@@ -607,9 +692,17 @@ final ${snake}RemoteSourceProvider = Provider<${className}RemoteSource>((ref) {
   return ${className}RemoteSource(ref.watch(apiServiceProvider));
 });
 
+/// Local cache data source provider for $className feature.
+final ${snake}LocalSourceProvider = Provider<${className}LocalSource>((ref) {
+  return ${className}LocalSource(ref.watch(secureStorageProvider));
+});
+
 /// Repository provider for $className feature.
 final ${snake}RepositoryProvider = Provider<${className}Repository>((ref) {
-  return ${className}RepositoryImpl(ref.watch(${snake}RemoteSourceProvider));
+  return ${className}RepositoryImpl(
+    ref.watch(${snake}RemoteSourceProvider),
+    ref.watch(${snake}LocalSourceProvider),
+  );
 });
 
 // ============================================================================
@@ -876,6 +969,39 @@ void main() {
 ''';
   }
 
+  static String _localSourceTest(String snake, String className) =>
+      '''
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../../../lib/core/services/secure_storage_service.dart';
+import '../../../../../lib/features/$snake/data/model/${snake}_model.dart';
+import '../../../../../lib/features/$snake/data/source/${snake}_local_source.dart';
+
+void main() {
+  group('${className}LocalSource', () {
+    test('persists and reads cached items securely', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final storage = SecureStorageService();
+      await storage.init();
+
+      final local = ${className}LocalSource(storage);
+      await local.cacheItems([
+        ${className}Model(id: '1', title: 'Cached $className'),
+      ]);
+
+      final cached = local.getCachedItems();
+      expect(cached, hasLength(1));
+      expect(cached.first.id, '1');
+      expect(cached.first.title, 'Cached $className');
+
+      await local.clearCache();
+      expect(local.getCachedItems(), isEmpty);
+    });
+  });
+}
+''';
+
   static String _repositoryImplTest(String snake, String className) =>
       '''
 import 'package:flutter_test/flutter_test.dart';
@@ -883,23 +1009,34 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../../../lib/core/network/api_failure.dart';
 import '../../../../../lib/core/network/base_response.dart';
+import '../../../../../lib/features/$snake/data/model/${snake}_model.dart';
 import '../../../../../lib/features/$snake/data/repository/${snake}_repository_impl.dart';
+import '../../../../../lib/features/$snake/data/source/${snake}_local_source.dart';
 import '../../../../../lib/features/$snake/data/source/${snake}_remote_source.dart';
 
 class _Mock${className}RemoteSource extends Mock
     implements ${className}RemoteSource {}
 
+class _Mock${className}LocalSource extends Mock
+    implements ${className}LocalSource {}
+
 void main() {
+  setUpAll(() {
+    registerFallbackValue(<${className}Model>[]);
+  });
+
   group('${className}RepositoryImpl', () {
-    test('returns entities on success response', () async {
+    test('returns entities on success response and updates cache', () async {
       final remote = _Mock${className}RemoteSource();
+      final local = _Mock${className}LocalSource();
       when(remote.fetchData).thenAnswer(
         (_) async => BaseResponse<dynamic>.success([
           {'id': '1', 'title': 'First $className'},
         ]),
       );
+      when(() => local.cacheItems(any())).thenAnswer((_) async {});
 
-      final repo = ${className}RepositoryImpl(remote);
+      final repo = ${className}RepositoryImpl(remote, local);
       final result = await repo.get${className}Data();
 
       result.fold(
@@ -910,18 +1047,46 @@ void main() {
           expect(items.first.title, 'First $className');
         },
       );
+      verify(() => local.cacheItems(any())).called(1);
     });
 
-    test('returns ServerFailure when BaseResponse fails', () async {
+    test('returns cached items when remote fails and cache is populated', () async {
       final remote = _Mock${className}RemoteSource();
+      final local = _Mock${className}LocalSource();
       when(remote.fetchData).thenAnswer(
         (_) async => const BaseResponse<dynamic>(
           success: false,
           message: 'Backend unavailable',
         ),
       );
+      when(local.getCachedItems).thenReturn([
+        ${className}Model(id: 'cached-1', title: 'Cached $className'),
+      ]);
 
-      final repo = ${className}RepositoryImpl(remote);
+      final repo = ${className}RepositoryImpl(remote, local);
+      final result = await repo.get${className}Data();
+
+      result.fold(
+        (failure) => fail('Expected cached fallback, got \${failure.message}'),
+        (items) {
+          expect(items, hasLength(1));
+          expect(items.first.id, 'cached-1');
+        },
+      );
+    });
+
+    test('returns ServerFailure when BaseResponse fails and cache is empty', () async {
+      final remote = _Mock${className}RemoteSource();
+      final local = _Mock${className}LocalSource();
+      when(remote.fetchData).thenAnswer(
+        (_) async => const BaseResponse<dynamic>(
+          success: false,
+          message: 'Backend unavailable',
+        ),
+      );
+      when(local.getCachedItems).thenReturn(const []);
+
+      final repo = ${className}RepositoryImpl(remote, local);
       final result = await repo.get${className}Data();
 
       result.fold(
@@ -933,14 +1098,16 @@ void main() {
       );
     });
 
-    test('maps thrown exception to AppFailure', () async {
+    test('maps thrown exception to AppFailure when cache is empty', () async {
       final remote = _Mock${className}RemoteSource();
+      final local = _Mock${className}LocalSource();
       when(remote.fetchData).thenThrow(Exception('boom'));
+      when(local.getCachedItems).thenReturn(const []);
 
-      final repo = ${className}RepositoryImpl(remote);
+      final repo = ${className}RepositoryImpl(remote, local);
       final result = await repo.get${className}Data();
 
-      expect(result.isLeft(), isTrue);
+      expect(result.isFailure, isTrue);
     });
   });
 }
@@ -948,10 +1115,10 @@ void main() {
 
   static String _usecaseTest(String snake, String className) =>
       '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../../../lib/core/network/result.dart';
 import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
 import '../../../../../lib/features/$snake/domain/repository/${snake}_repository.dart';
 import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
@@ -964,12 +1131,12 @@ void main() {
     test('delegates get${className}Data to repository', () async {
       final repo = _Mock${className}Repository();
       final items = [${className}Entity(id: '1', title: 'Item 1')];
-      when(repo.get${className}Data).thenAnswer((_) async => Right(items));
+      when(repo.get${className}Data).thenAnswer((_) async => Success(items));
 
       final useCase = ${className}UseCase(repo);
       final result = await useCase();
 
-      expect(result.getOrElse(() => []), hasLength(1));
+      expect(result.getOrElse((_) => []), hasLength(1));
       verify(repo.get${className}Data).called(1);
     });
   });
@@ -1003,11 +1170,11 @@ void main() {
 
   static String _blocBlocTest(String snake, String className) =>
       '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../../lib/core/network/api_failure.dart';
+import '../../../../../lib/core/network/result.dart';
 import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
 import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
 import '../../../../../lib/features/$snake/presentation/bloc/${snake}_bloc.dart';
@@ -1020,7 +1187,7 @@ void main() {
     test('loads items and emits success state', () async {
       final useCase = _Mock${className}UseCase();
       when(useCase.call).thenAnswer(
-        (_) async => Right([${className}Entity(id: '1', title: 'Item')]),
+        (_) async => Success([${className}Entity(id: '1', title: 'Item')]),
       );
 
       final bloc = ${className}Bloc(useCase);
@@ -1034,7 +1201,7 @@ void main() {
     test('emits failure state when usecase returns failure', () async {
       final useCase = _Mock${className}UseCase();
       when(useCase.call).thenAnswer(
-        (_) async => const Left(ServerFailure('Request failed')),
+        (_) async => const Failure(ServerFailure('Request failed')),
       );
 
       final bloc = ${className}Bloc(useCase);
@@ -1050,7 +1217,6 @@ void main() {
 
   static String _blocScreenTest(String snake, String className) =>
       '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -1058,6 +1224,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../../lib/core/localization/app_strings.dart';
+import '../../../../../lib/core/network/result.dart';
 import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
 import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
 import '../../../../../lib/features/$snake/presentation/bloc/${snake}_bloc.dart';
@@ -1070,7 +1237,7 @@ void main() {
   testWidgets('${className}Screen renders loaded items', (tester) async {
     final useCase = _Mock${className}UseCase();
     when(useCase.call).thenAnswer(
-      (_) async => Right([${className}Entity(id: '1', title: '$className 1')]),
+      (_) async => Success([${className}Entity(id: '1', title: '$className 1')]),
     );
     final bloc = ${className}Bloc(useCase);
     addTearDown(bloc.close);
@@ -1101,12 +1268,12 @@ void main() {
 
   static String _getxControllerTest(String snake, String className) =>
       '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../../lib/core/network/api_failure.dart';
+import '../../../../../lib/core/network/result.dart';
 import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
 import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
 import '../../../../../lib/features/$snake/presentation/controller/${snake}_controller.dart';
@@ -1123,7 +1290,7 @@ void main() {
   test('${className}Controller populates items on success', () async {
     final useCase = _Mock${className}UseCase();
     when(useCase.call).thenAnswer(
-      (_) async => Right([${className}Entity(id: '1', title: 'Item')]),
+      (_) async => Success([${className}Entity(id: '1', title: 'Item')]),
     );
 
     final controller = ${className}Controller(useCase);
@@ -1137,7 +1304,7 @@ void main() {
   test('${className}Controller sets error on failure', () async {
     final useCase = _Mock${className}UseCase();
     when(useCase.call).thenAnswer(
-      (_) async => const Left(ServerFailure('Server error')),
+      (_) async => const Failure(ServerFailure('Server error')),
     );
 
     final controller = ${className}Controller(useCase);
@@ -1151,13 +1318,13 @@ void main() {
 
   static String _getxScreenTest(String snake, String className) =>
       '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../../lib/core/localization/getx_localization.dart';
+import '../../../../../lib/core/network/result.dart';
 import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
 import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
 import '../../../../../lib/features/$snake/presentation/controller/${snake}_controller.dart';
@@ -1176,7 +1343,7 @@ void main() {
   testWidgets('${className}Screen renders loaded items', (tester) async {
     final useCase = _Mock${className}UseCase();
     when(useCase.call).thenAnswer(
-      (_) async => Right([${className}Entity(id: '1', title: '$className 1')]),
+      (_) async => Success([${className}Entity(id: '1', title: '$className 1')]),
     );
     Get.put<${className}Controller>(${className}Controller(useCase));
 
@@ -1197,12 +1364,12 @@ void main() {
 
   static String _riverpodProvidersTest(String snake, String className) =>
       '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../../lib/core/network/api_failure.dart';
+import '../../../../../lib/core/network/result.dart';
 import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
 import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
 import '../../../../../lib/features/$snake/presentation/providers/${snake}_providers.dart';
@@ -1213,7 +1380,7 @@ void main() {
   test('${className}Notifier loads items on success', () async {
     final useCase = _Mock${className}UseCase();
     when(useCase.call).thenAnswer(
-      (_) async => Right([${className}Entity(id: '1', title: 'Item')]),
+      (_) async => Success([${className}Entity(id: '1', title: 'Item')]),
     );
 
     final container = ProviderContainer(
@@ -1232,7 +1399,7 @@ void main() {
   test('${className}Notifier captures error on failure', () async {
     final useCase = _Mock${className}UseCase();
     when(useCase.call).thenAnswer(
-      (_) async => const Left(ServerFailure('Riverpod error')),
+      (_) async => const Failure(ServerFailure('Riverpod error')),
     );
 
     final container = ProviderContainer(
@@ -1251,7 +1418,6 @@ void main() {
 
   static String _riverpodScreenTest(String snake, String className) =>
       '''
-import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1259,6 +1425,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../../lib/core/localization/app_strings.dart';
+import '../../../../../lib/core/network/result.dart';
 import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
 import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
 import '../../../../../lib/features/$snake/presentation/pages/${snake}_screen.dart';
@@ -1271,7 +1438,7 @@ void main() {
   testWidgets('${className}Screen renders loaded items', (tester) async {
     final useCase = _Mock${className}UseCase();
     when(useCase.call).thenAnswer(
-      (_) async => Right([${className}Entity(id: '1', title: '$className 1')]),
+      (_) async => Success([${className}Entity(id: '1', title: '$className 1')]),
     );
 
     await tester.pumpWidget(

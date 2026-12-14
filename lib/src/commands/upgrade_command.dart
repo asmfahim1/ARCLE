@@ -14,6 +14,7 @@ import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
+import '../utils/template_manifest.dart';
 import '../utils/version.dart';
 
 class UpgradeCommand {
@@ -38,6 +39,12 @@ class UpgradeCommand {
         defaultsTo: true,
       )
       ..addFlag(
+        'upgrade-core',
+        negatable: false,
+        help:
+            'Upgrade unmodified lib/core files tracked by .arcle/manifest.json',
+      )
+      ..addFlag(
         'force',
         abbr: 'f',
         negatable: false,
@@ -49,6 +56,7 @@ class UpgradeCommand {
   Future<int> run(ArgResults cmd) async {
     final jsonMode = CliOptions.configureOutput(console, cmd);
     final dryRun = CliOptions.readBool(cmd, 'dry-run');
+    final upgradeCore = CliOptions.readBool(cmd, 'upgrade-core');
     final ui = CliUi(console);
     if (cmd['help'] == true) {
       console.line(_usage());
@@ -87,9 +95,10 @@ class UpgradeCommand {
     final projectName =
         targetDir.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ??
         'my_app';
+    final network = config?.network ?? NetworkClient.dio;
 
     if (dryRun) {
-      const plannedTargets = [
+      final plannedTargets = <String>[
         'pubspec.yaml',
         'analysis_options.yaml',
         'lib/core/theme_manager/dimensions.dart',
@@ -103,6 +112,16 @@ class UpgradeCommand {
         'scripts/setup.ps1',
         'scripts/doctor.sh',
         'scripts/doctor.ps1',
+        if (upgradeCore) ...[
+          'lib/core/network/result.dart',
+          'lib/core/network/api_failure.dart',
+          'lib/core/services/secure_storage_service.dart',
+          'lib/core/services/session_manager.dart',
+          'lib/core/services/error_reporter.dart',
+          'lib/core/route_handler/app_navigator.dart',
+          'lib/core/route_handler/app_route_observer.dart',
+          CoreTemplateManifest.relativePath,
+        ],
       ];
       if (jsonMode) {
         CliOptions.printJson(console, {
@@ -142,6 +161,36 @@ class UpgradeCommand {
     // Step 5: Generate scripts/
     _generateScripts(ui, targetDir, force: force);
 
+    CoreUpgradeResult? coreResult;
+    if (upgradeCore) {
+      coreResult = CoreTemplateManifest.upgradeCoreFiles(
+        targetDir,
+        state: state,
+        network: network,
+        force: force,
+      );
+      for (final p in coreResult.created) {
+        ui.itemCreated(p);
+      }
+      for (final p in coreResult.updated) {
+        ui.itemUpdated(p);
+      }
+      for (final p in coreResult.skippedModified) {
+        ui.itemSkipped('$p (locally modified — pass --force to overwrite)');
+      }
+      ui.itemUpdated(CoreTemplateManifest.relativePath);
+    }
+
+    final legacyPref = File(
+      '${targetDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}'
+      'core${Platform.pathSeparator}services${Platform.pathSeparator}pref_manager.dart',
+    );
+    if (legacyPref.existsSync()) {
+      ui.warn(
+        'Legacy lib/core/services/pref_manager.dart detected; migrate remaining callers to SecureStorageService.',
+      );
+    }
+
     if (jsonMode) {
       CliOptions.printJson(console, {
         'ok': true,
@@ -150,6 +199,13 @@ class UpgradeCommand {
         'project': projectName,
         'state': state.label,
         'path': targetDir.path,
+        if (coreResult != null)
+          'coreUpgrade': {
+            'created': coreResult.created,
+            'updated': coreResult.updated,
+            'unchanged': coreResult.unchanged,
+            'skippedModified': coreResult.skippedModified,
+          },
       });
       return ExitCode.success.code;
     }

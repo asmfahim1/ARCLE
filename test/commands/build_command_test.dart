@@ -199,5 +199,65 @@ void main() {
         }
       },
     );
+
+    test(
+      'auto-detects native productFlavors and locates flavor APK output',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_bflavor_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+          ).writeAsStringSync('name: flavor_app\nversion: 1.2.0+5\n');
+          final gradleKts = File(
+            '${tempDir.path}${Platform.pathSeparator}android${Platform.pathSeparator}app${Platform.pathSeparator}build.gradle.kts',
+          )..parent.createSync(recursive: true);
+          gradleKts.writeAsStringSync('''
+android {
+    flavorDimensions += "default"
+    productFlavors {
+        create("stag") {
+            dimension = "default"
+        }
+        create("prod") {
+            dimension = "default"
+        }
+    }
+}
+''');
+          final apk = File(
+            '${tempDir.path}${Platform.pathSeparator}build${Platform.pathSeparator}app${Platform.pathSeparator}outputs${Platform.pathSeparator}flutter-apk${Platform.pathSeparator}app-stag-debug.apk',
+          )..parent.createSync(recursive: true);
+          apk.writeAsBytesSync([0, 1, 2]);
+
+          final runner = _FakeProcessRunner();
+          final cmd = BuildCommand.parser().parse([
+            'apk',
+            '--debug',
+            '--env',
+            'stag',
+            '--path',
+            tempDir.path,
+            '--no-interactive',
+            '--json',
+          ]);
+          final console = _BufferConsole();
+          final code = await BuildCommand(
+            console,
+            processRunner: runner,
+          ).run(cmd);
+
+          expect(code, ExitCode.success.code);
+          final args = runner.recorded.single;
+          expect(args, contains('--flavor=stag'));
+          expect(args, contains('--dart-define=FLAVOR=stag'));
+          final json = jsonDecode(console.lines.single) as Map<String, dynamic>;
+          final builds = json['builds'] as List<dynamic>;
+          final path = (builds.first as Map<String, dynamic>)['path'] as String;
+          expect(path, endsWith('flavor_app_stag_V1.2.0.apk'));
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }
