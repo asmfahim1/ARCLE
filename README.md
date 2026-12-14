@@ -79,13 +79,14 @@ ARCLE removes repetitive setup work for scalable Flutter apps.
 ---
 
 
-## What's New In v3.1.1
+## What's New In v3.2.0
 
-- 🔒 **Token & Secret Security Hardening** — Backed `SessionManager` token persistence with `flutter_secure_storage`, added single-flight concurrency-safe token refresh (`QueuedInterceptorsWrapper` in `DioClient` and synchronized refresh future in `ApiHttpClient`), gated `AppLogger` strictly behind `kDebugMode` with recursive sensitive-key/Bearer redaction, and eliminated query-string token leakage in remote datasource templates.
-- ⚡ **Riverpod 3, BLoC & GetX Fixes** — Migrated Riverpod feature templates to Riverpod 3 `Notifier` / `NotifierProvider`, fixed `providers.dart` export directive ordering, fixed nullable `copyWith` clearing (`clearError`/`clearMessage`), GetX/BLoC/Riverpod widget & constructor lints, achieving 0 analyzer issues across all `{bloc, getx, riverpod}` x `{dio, http}` combinations.
-- 🛠️ **Non-Mutating Builds & Android App Bundles** — Added `arcle build appbundle` alongside `arcle build apk`, passing `--build-name`, `--build-number`, and `--dart-define=FLAVOR=...` without mutating tracked `pubspec.yaml` or `env_factory.dart` unless `--persist-version` is passed.
-- ✅ **Verifier, Organizer & Word Export Fixes** — Fixed `arcle verify --full`, saved reports to `docs/verify_report.md`, added `--include-boilerplate-tests`, returned proper non-zero exit codes on `arcle organize imports --check`, exported real binary OOXML ZIP `.docx` archives in `arcle gen-doc --format word`, and updated `build_runner` invocations to `--force-jit`.
-- 🧪 **Offline Widget Testing & Expanded CLI Tests** — Generated `test/flutter_test_config.dart` (`GoogleFonts.config.allowRuntimeFetching = false`) and expanded CLI unit/command test coverage alongside full 6-matrix Flutter verification.
+- 🧪 **Full Feature & Core Test Pyramid** — `arcle feature` now emits paired `mocktail` unit and widget tests (`model`, `remote_source`, `repository_impl`, `usecase`, `card`, BLoC/Controller/Notifier, and `screen`), while `arcle create` scaffolds core `api_client_test.dart`, `session_manager_test.dart`, and offline `test/flutter_test_config.dart`. `arcle review` excludes non-logic structural files (`entity`, `repository` interfaces, `event`, `state`, `di`, `route_handler`) from false missing-test warnings.
+- 🔒 **Production Env, Auth Refresh, Retry & Android R8 Hardening** — `ProdEnv` now fails fast if `PROD_API_BASE_URL` is unset (no fallback to `jsonplaceholder.typicode.com`), non-secret `.env` templates omit `*_API_KEY` placeholders, `SessionManager` uses `flutter_secure_storage` and exposes an `onSessionExpired` stream, `DioClient` and `ApiHttpClient` support single-flight 401 refresh + idempotent backoff/jitter retries + optional TLS certificate pinning, and Android scaffolds enable `isMinifyEnabled = true`, `isShrinkResources = true`, and `android:allowBackup="false"`.
+- 🤖 **CLI Automation Flags (`--json`, `--quiet`, `--dry-run`)** — Standardized machine-readable `--json`, `--quiet`, and `--dry-run` flags across CLI commands (`create`, `feature`, `delete`, `doctor`, `verify`, `review`, `organize`, `build`, `upgrade`), `arcle --version --json`, and flag-order-independent alias resolution.
+- 🗑️ **Reversible Feature Scaffolding (`arcle delete feature <name>`)** — Cleanly removes generated feature source and test folders and prunes wired routes, BLoC/Riverpod DI entries, endpoints, and localization keys (with `--dry-run` preview and `--force`).
+- 📱 **iOS IPA Builds & AAB/ZIP64 16 KB Checks** — Added `arcle build ipa` (macOS + `--export-options-plist`) alongside `apk` and `appbundle` without mutating `pubspec.yaml` or `env_factory.dart` (unless `--persist-version` is set), and upgraded `arcle verify --check-16kb` to inspect `.aab` (`--artifact`), handle ZIP64 headers via bounded `RandomAccessFile` reads, and export valid binary OOXML `.docx` archives (`arcle gen-doc --format word`).
+- ⚡ **Riverpod 3, BLoC & GetX Stabilization** — Migrated Riverpod features to `Notifier` / `NotifierProvider`, fixed `providers.dart` export directive ordering, nullable `copyWith` clearing, automatic post-generation `dart format`, and `curly_braces_in_flow_control_structures` lints, achieving 0 analyzer issues across all `{bloc, getx, riverpod}` × `{dio, http}` combinations.
 
 ## What's New In v3.1.0
 
@@ -164,11 +165,12 @@ arcle doctor --fix
 # Structural verification
 arcle verify
 
-# Localization — add / remove individual locales
+# Localization & feature management
 arcle add locale en              # Add English (sets up infra on first run)
 arcle add locale bn              # Add Bengali
 arcle delete locale bn           # Remove Bengali locale
-arcle del locale bn              # Short form remove
+arcle delete feature orders      # Remove feature + tests, routes, DI, endpoints, l10n
+arcle del    feature orders -f   # Non-interactive feature removal
 
 # CI/CD pipeline generation
 arcle ci add github              # Add a GitHub Actions workflow (.github/workflows/ci.yml)
@@ -184,18 +186,19 @@ arcle ci remove github           # Remove a pipeline
 |------------------------------------|----------------------------------------------------------------------------------------------------|---------------------------|
 | `arcle create <name>`              | Create a new Flutter project with Clean Architecture                                               | `arcle new`               |
 | `arcle init`                       | Scaffold Clean Architecture in an existing project                                                 | `arcle setup`             |
-| `arcle feature <name>`             | Generate feature layers plus `docs/<name>_plan.md` and `docs/<name>_history.md` for the feature    | `arcle feat`              |
+| `arcle feature <name>`             | Generate feature layers, unit/widget `mocktail` tests, and feature docs                          | `arcle feat`              |
 | `arcle configure-ai`               | Add AI agent context files, plus root `docs/PLAN.md`/`docs/HISTORY.md`, to a project               | `arcle agent-init`        |
 | `arcle history add`                | Log AI/human work to root and feature `docs/HISTORY.md`                                            |                           |
 | `arcle review`                     | Pre-commit quality gate (analyze, format, missing tests)                                           | `arcle audit`, `arcle -r` |
 | `arcle organize imports`           | Convert relative imports to package imports and organize them                                      |                           |
-| `arcle doctor`                     | Validate ARCLE project health and safe repairs                                                     | `arcle health`            |
-| `arcle verify`                     | Run verification checks (`--full` for features, assets, and l10n) and save `docs/verify_report.md` | `arcle ver`               |
+| `arcle doctor`                     | Validate ARCLE project health and safe repairs (`--json` supported)                                | `arcle health`            |
+| `arcle verify`                     | Run verification checks (`--full`, `--check-16kb --artifact`, `--json`) -> `docs/verify_report.md` | `arcle ver`               |
 | `arcle auto-gen-di`                | Regenerate DI and refresh dependencies (BLoC)                                                      | `arcle autodi`            |
 | `arcle gen-di`                     | Regenerate DI files only (BLoC)                                                                    | `arcle di`                |
-| `arcle build apk` / `appbundle`    | Build debug or release APKs and Android App Bundles with `.env` & FLAVOR injection                 | `arcle b`                 |
+| `arcle build apk` / `appbundle` / `ipa` | Build Android APK, App Bundle, or macOS iOS IPA with `.env` & FLAVOR injection                | `arcle b`                 |
 | `arcle gen-doc`                    | Generate project documentation                                                                     | `arcle docs`              |
 | `arcle add locale <code>`          | Add a locale (e.g. `en`, `my`, `fr`)                                                               | `arcle add loc <code>`    |
+| `arcle delete feature <name>`      | Remove a feature module, tests, routes, DI bindings, endpoints, and l10n entries                   | `arcle del feat <name>`   |
 | `arcle delete locale <code>`       | Remove a locale                                                                                    | `arcle del locale <code>` |
 | `arcle ci add <github\|gitlab>`    | Add a CI/CD pipeline                                                                               |                           |
 | `arcle ci list`                    | List configured CI/CD pipelines                                                                    |                           |
@@ -338,8 +341,9 @@ In VS Code: add `"--dart-define-from-file=.env"` to `args` in `.vscode/launch.js
 
 ## Build Behavior
 
-- `arcle build apk|appbundle --version-name ... --version-code ...` passes Flutter `--build-name` and `--build-number` without mutating `pubspec.yaml` unless `--persist-version` is explicitly specified
-- `arcle build apk|appbundle --env prod|stag|local` passes `--dart-define=FLAVOR=...` at build time without rewriting `lib/core/env/env_factory.dart`
+- `arcle build apk|appbundle|ipa --version-name ... --version-code ...` passes Flutter `--build-name` and `--build-number` without mutating `pubspec.yaml` unless `--persist-version` is explicitly specified
+- `arcle build apk|appbundle|ipa --env prod|stag|local` passes `--dart-define=FLAVOR=...` at build time without rewriting `lib/core/env/env_factory.dart`
+- `arcle build ipa` requires macOS with Xcode installed and optionally accepts `--export-options-plist`
 - Release builds automatically inject `.env` (`--dart-define-from-file=.env`), `--obfuscate`, and `--split-debug-info`
 
 ## 🧪 Troubleshooting

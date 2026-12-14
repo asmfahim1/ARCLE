@@ -132,6 +132,58 @@ class DartImportNormalizer {
     }
   }
 
+  /// Removes any `import` or `export` directive referencing `features/<snake>/`.
+  static String removeFeatureDirectives(String content, String snake) {
+    final pattern = RegExp(
+      '''\\r?\\n?^[ \\t]*(?:import|export)\\s+['"][^'"]*features/${RegExp.escape(snake)}/[^'"]*['"][^;]*;[ \\t]*''',
+      multiLine: true,
+    );
+    return content.replaceAll(pattern, '').replaceAll(RegExp(r'^\n+'), '');
+  }
+
+  /// Removes a parenthesized call (such as `GetPage(...)` or `BlocProvider<X>(...)`)
+  /// matching [startPattern] up to its balanced closing `)` and optional `,`.
+  static String removeBalancedCall(String content, RegExp startPattern) {
+    var updated = content;
+    while (true) {
+      final match = startPattern.firstMatch(updated);
+      if (match == null) break;
+      final openParen = updated.indexOf('(', match.start);
+      if (openParen == -1) break;
+      var depth = 0;
+      var end = -1;
+      for (var i = openParen; i < updated.length; i++) {
+        final ch = updated[i];
+        if (ch == '(') {
+          depth++;
+        } else if (ch == ')') {
+          depth--;
+          if (depth == 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      if (end == -1) break;
+      while (end < updated.length &&
+          (updated[end] == ' ' || updated[end] == '\t')) {
+        end++;
+      }
+      if (end < updated.length && updated[end] == ',') {
+        end++;
+      }
+      var lineStart = match.start;
+      while (lineStart > 0 &&
+          (updated[lineStart - 1] == ' ' || updated[lineStart - 1] == '\t')) {
+        lineStart--;
+      }
+      if (end < updated.length && updated[end] == '\r') end++;
+      if (end < updated.length && updated[end] == '\n') end++;
+      updated = updated.replaceRange(lineStart, end, '');
+    }
+    return updated;
+  }
+
   static _ParsedImports _extractImportBlocks(List<String> lines) {
     final directives = <_ImportDirective>[];
     var startIndex = -1;

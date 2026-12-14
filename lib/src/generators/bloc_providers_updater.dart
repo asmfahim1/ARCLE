@@ -71,6 +71,29 @@ class BlocProvidersUpdater {
     stdout('Updated: lib/core/di/bloc_providers.dart');
   }
 
+  /// Removes BLoC imports and `BlocProvider<...>` entry for [featureName].
+  bool removeFeatureBlocProvider(Directory base, String featureName) {
+    final providersFile = File(
+      '${base.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core'
+      '${Platform.pathSeparator}di${Platform.pathSeparator}bloc_providers.dart',
+    );
+    if (!providersFile.existsSync()) return false;
+
+    final snake = StringHelpers.snakeCase(featureName);
+    final className = StringHelpers.pascalCase(featureName);
+    final original = providersFile.readAsStringSync();
+    var updated = DartImportNormalizer.removeFeatureDirectives(original, snake);
+    updated = DartImportNormalizer.removeBalancedCall(
+      updated,
+      RegExp('BlocProvider<${RegExp.escape(className)}Bloc>\\s*\\('),
+    );
+    if (updated == original) return false;
+    updated = _normalizeImports(base, updated);
+    providersFile.writeAsStringSync(updated);
+    stdout('Updated: lib/core/di/bloc_providers.dart');
+    return true;
+  }
+
   String _normalizeImports(Directory base, String content) {
     return DartImportNormalizer.normalizeContentWithMarker(
       content,

@@ -4,19 +4,25 @@ import 'package:args/args.dart';
 import 'package:io/io.dart';
 
 import '../ui/cli_ui.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/process_runner.dart';
 import '../utils/pubspec_editor.dart';
 
 class BuildCommand {
-  BuildCommand(this.console, {ProcessRunner? processRunner})
-    : _processRunner = processRunner ?? const SystemProcessRunner();
+  BuildCommand(
+    this.console, {
+    ProcessRunner? processRunner,
+    bool? isMacOSOverride,
+  }) : _processRunner = processRunner ?? const SystemProcessRunner(),
+       _isMacOS = isMacOSOverride ?? Platform.isMacOS;
 
   final Console console;
   final ProcessRunner _processRunner;
+  final bool _isMacOS;
 
   static ArgParser _targetParser() {
-    return ArgParser()
+    final p = ArgParser()
       ..addFlag(
         'release',
         abbr: 'r',
@@ -64,13 +70,22 @@ class BuildCommand {
         help: 'Prompt for any missing values',
         defaultsTo: true,
       );
+    return CliOptions.addOutputFlags(p);
+  }
+
+  static ArgParser _ipaTargetParser() {
+    return _targetParser()..addOption(
+      'export-options-plist',
+      help: 'Path to ExportOptions.plist passed to flutter build ipa',
+    );
   }
 
   static ArgParser parser() {
     return ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addCommand('apk', _targetParser())
-      ..addCommand('appbundle', _targetParser());
+      ..addCommand('appbundle', _targetParser())
+      ..addCommand('ipa', _ipaTargetParser());
   }
 
   Future<int> run(ArgResults cmd) async {
@@ -81,14 +96,20 @@ class BuildCommand {
     }
 
     final target = cmd.command?.name;
-    if (target != 'apk' && target != 'appbundle') {
-      ui.error('Missing build target.');
-      ui.info('Usage: arcle build <apk|appbundle> [--release | --debug]');
+    if (target != 'apk' && target != 'appbundle' && target != 'ipa') {
+      const msg = 'Missing build target.';
+      if (console.jsonOutput) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+        ui.info('Usage: arcle build <apk|appbundle|ipa> [--release | --debug]');
+      }
       return ExitCode.usage.code;
     }
 
     final buildCmd = cmd.command!;
-    final interactive = buildCmd['interactive'] as bool;
+    final jsonMode = CliOptions.configureOutput(console, buildCmd);
+    final interactive = (buildCmd['interactive'] as bool) && !jsonMode;
     final isRelease = buildCmd['release'] as bool;
     final isDebug = buildCmd['debug'] as bool;
     final env = buildCmd['env'] as String?;
@@ -96,12 +117,40 @@ class BuildCommand {
     final versionCode = (buildCmd['version-code'] as String?)?.trim();
     final persistVersion = buildCmd['persist-version'] as bool;
     final promptVersion = buildCmd['prompt-version'] as bool;
+    final exportPlist = target == 'ipa'
+        ? (buildCmd['export-options-plist'] as String?)?.trim()
+        : null;
+
+    if (target == 'ipa' && !_isMacOS) {
+      const msg = 'iOS IPA builds require macOS and Xcode tooling.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
+      return ExitCode.unavailable.code;
+    }
+
+    if (target == 'ipa' && isDebug) {
+      const msg = 'IPA builds require release mode; omit --debug.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
+      return ExitCode.usage.code;
+    }
 
     List<String> modes;
     if (isRelease && isDebug) {
-      ui.error('Cannot specify both --release and --debug.');
+      const msg = 'Cannot specify both --release and --debug.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
       return ExitCode.usage.code;
-    } else if (isRelease) {
+    } else if (isRelease || target == 'ipa') {
       modes = ['release'];
     } else if (isDebug) {
       modes = ['debug'];
@@ -109,8 +158,13 @@ class BuildCommand {
       // Prompt for mode if neither flag is provided
       final promptedModes = _promptModes(ui, interactive);
       if (promptedModes == null) {
-        ui.error('No build mode selected.');
-        ui.info('Use --release or --debug flag.');
+        const msg = 'No build mode selected. Use --release or --debug flag.';
+        if (jsonMode) {
+          CliOptions.printJson(console, {'ok': false, 'error': msg});
+        } else {
+          ui.error('No build mode selected.');
+          ui.info('Use --release or --debug flag.');
+        }
         return ExitCode.usage.code;
       }
       modes = promptedModes;
@@ -120,7 +174,12 @@ class BuildCommand {
     if (versionCode != null &&
         versionCode.isNotEmpty &&
         int.tryParse(versionCode) == null) {
-      ui.error('--version-code must be an integer.');
+      const msg = '--version-code must be an integer.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
       return ExitCode.usage.code;
     }
     var selectedVersionName = versionName;
@@ -129,7 +188,7 @@ class BuildCommand {
         selectedVersionName == null &&
         selectedVersionCode == null &&
         interactive &&
-        (promptVersion || (!isRelease && !isDebug));
+        (promptVersion || (!isRelease && !isDebug && target != 'ipa'));
     if (shouldPromptVersion) {
       final version = _promptVersion(ui, targetDir);
       if (version == null) {
@@ -149,6 +208,12 @@ class BuildCommand {
         versionCode: selectedVersionCode,
       );
       if (!updated) {
+        if (jsonMode) {
+          CliOptions.printJson(console, {
+            'ok': false,
+            'error': 'Failed to persist version into pubspec.yaml.',
+          });
+        }
         return ExitCode.software.code;
       }
     }
@@ -176,9 +241,15 @@ class BuildCommand {
       }
     }
 
+    final builtArtifacts = <Map<String, String>>[];
     for (final mode in modes) {
       final buildEnv = env ?? (mode == 'release' ? 'prod' : 'stag');
-      ui.section(target == 'appbundle' ? 'Building AppBundle' : 'Building APK');
+      final title = switch (target) {
+        'appbundle' => 'Building AppBundle',
+        'ipa' => 'Building iOS IPA',
+        _ => 'Building APK',
+      };
+      ui.section(title);
       ui.step('TARGET  ', target!);
       ui.step('MODE    ', mode == 'release' ? 'Release' : 'Debug');
       ui.step('PROJECT ', targetDir.path);
@@ -205,8 +276,13 @@ class BuildCommand {
       if (selectedVersionCode != null && selectedVersionCode.isNotEmpty) {
         args.add('--build-number=$selectedVersionCode');
       }
+      if (exportPlist != null && exportPlist.isNotEmpty) {
+        args.add('--export-options-plist=$exportPlist');
+      }
       if (mode == 'release') {
-        final symbolPath = _join('build', 'app/outputs/symbols');
+        final symbolPath = target == 'ipa'
+            ? _join('build', 'ios/symbols')
+            : _join('build', 'app/outputs/symbols');
         args.addAll(['--obfuscate', '--split-debug-info=$symbolPath']);
         ui.step(
           'SECURITY',
@@ -220,25 +296,56 @@ class BuildCommand {
         runInShell: true,
       );
       if (result.exitCode != 0) {
-        if (result.stdout.toString().trim().isNotEmpty) {
-          ui.raw(result.stdout.toString().trim());
+        if (jsonMode) {
+          CliOptions.printJson(console, {
+            'ok': false,
+            'command': 'build $target',
+            'mode': mode,
+            'exitCode': result.exitCode,
+            'stderr': result.stderr.toString().trim(),
+          });
+        } else {
+          if (result.stdout.toString().trim().isNotEmpty) {
+            ui.raw(result.stdout.toString().trim());
+          }
+          if (result.stderr.toString().trim().isNotEmpty) {
+            ui.raw(result.stderr.toString().trim());
+          }
+          ui.error('Build failed. Check the output above for errors.');
         }
-        if (result.stderr.toString().trim().isNotEmpty) {
-          ui.raw(result.stderr.toString().trim());
-        }
-        ui.error('Build failed. Check the output above for errors.');
         return result.exitCode;
       }
       ui.success('${target.toUpperCase()} built successfully!');
+      String? artifactPath;
       if (target == 'apk') {
-        _renameApk(
+        artifactPath = _renameApk(
           targetDir,
           mode,
           ui,
           env: buildEnv,
           versionName: selectedVersionName,
         );
+      } else if (target == 'ipa') {
+        artifactPath = _findIpaFile(targetDir)?.path;
+        if (artifactPath != null) {
+          ui.success('IPA output at $artifactPath');
+        }
       }
+      builtArtifacts.add({
+        'mode': mode,
+        'env': buildEnv,
+        if (artifactPath != null) 'path': artifactPath,
+      });
+    }
+
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'build',
+        'target': target,
+        'project': targetDir.path,
+        'builds': builtArtifacts,
+      });
     }
     return ExitCode.success.code;
   }
@@ -304,7 +411,7 @@ class BuildCommand {
     return null;
   }
 
-  void _renameApk(
+  String? _renameApk(
     Directory targetDir,
     String mode,
     CliUi ui, {
@@ -314,13 +421,13 @@ class BuildCommand {
     final apkFile = _findApkFile(targetDir, mode);
     if (apkFile == null) {
       ui.warn('APK not found at expected output locations; skipping rename.');
-      return;
+      return null;
     }
 
     final pubspec = File(_join(targetDir.path, 'pubspec.yaml'));
     if (!pubspec.existsSync()) {
       ui.warn('pubspec.yaml not found; skipping APK rename.');
-      return;
+      return apkFile.path;
     }
 
     final content = pubspec.readAsStringSync();
@@ -332,7 +439,7 @@ class BuildCommand {
       ui.warn(
         'Could not read name/version from pubspec.yaml; skipping rename.',
       );
-      return;
+      return apkFile.path;
     }
 
     final safeName = _sanitizeFilePart(name);
@@ -348,6 +455,20 @@ class BuildCommand {
     }
     final renamed = apkFile.renameSync(newPath);
     ui.success('APK renamed to ${renamed.path}');
+    return renamed.path;
+  }
+
+  File? _findIpaFile(Directory targetDir) {
+    final ipaDir = Directory(_join(targetDir.path, 'build/ios/ipa'));
+    if (!ipaDir.existsSync()) return null;
+    final candidates =
+        ipaDir
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.toLowerCase().endsWith('.ipa'))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    return candidates.isEmpty ? null : candidates.first;
   }
 
   bool _updatePubspecVersion(
@@ -424,9 +545,13 @@ class BuildCommand {
       'Usage:',
       '  arcle build apk [options]',
       '  arcle build appbundle [options]',
+      '  arcle build ipa [options]',
       '',
       'Options:',
       parser().commands['apk']!.usage,
+      '',
+      'IPA-only Options:',
+      '    --export-options-plist   Path to ExportOptions.plist (macOS only)',
       '',
       'Security Notes:',
       '  Release builds automatically inject .env (--dart-define-from-file),',
@@ -438,6 +563,7 @@ class BuildCommand {
       '  arcle build apk              # Interactive mode and version selection',
       '  arcle build apk --release    # Build secure release APK with obfuscation',
       '  arcle build appbundle --release --env prod',
+      '  arcle build ipa --release --env prod',
       '  arcle build apk --release --env prod --version-name 1.2.0 --version-code 12',
     ].join('\n');
   }

@@ -3,47 +3,40 @@ import 'package:test/test.dart';
 
 void main() {
   group('EnvTemplates', () {
-    test('envFile generates complete multi-environment configuration', () {
+    test('envFile generates non-secret multi-environment URLs', () {
       final content = EnvTemplates.envFile();
       expect(content, contains('FLAVOR=stag'));
-      expect(
-        content,
-        contains('PROD_API_BASE_URL=https://jsonplaceholder.typicode.com'),
-      );
-      expect(content, contains('PROD_API_KEY=your_production_api_key_here'));
+      expect(content, contains('PROD_API_BASE_URL=https://api.example.com'));
       expect(
         content,
         contains('STAG_API_BASE_URL=https://jsonplaceholder.typicode.com'),
       );
-      expect(content, contains('STAG_API_KEY=your_staging_api_key_here'));
       expect(content, contains('LOCAL_API_BASE_URL=http://10.0.2.2:3000'));
-      expect(content, contains('LOCAL_API_KEY=your_local_dev_key_here'));
+      expect(content, isNot(contains('PROD_API_KEY')));
+      expect(content, isNot(contains('STAG_API_KEY')));
+      expect(content, isNot(contains('LOCAL_API_KEY')));
     });
 
-    test(
-      'envExampleFile generates template configuration with placeholder keys',
-      () {
-        final content = EnvTemplates.envExampleFile();
-        expect(content, contains('FLAVOR=stag'));
-        expect(content, contains('PROD_API_BASE_URL=https://api.example.com'));
-        expect(
-          content,
-          contains('STAG_API_BASE_URL=https://staging.api.example.com'),
-        );
-        expect(content, contains('LOCAL_API_BASE_URL=http://10.0.2.2:3000'));
-      },
-    );
+    test('envExampleFile generates non-secret template configuration', () {
+      final content = EnvTemplates.envExampleFile();
+      expect(content, contains('FLAVOR=stag'));
+      expect(content, contains('PROD_API_BASE_URL=https://api.example.com'));
+      expect(
+        content,
+        contains('STAG_API_BASE_URL=https://staging.api.example.com'),
+      );
+      expect(content, contains('LOCAL_API_BASE_URL=http://10.0.2.2:3000'));
+      expect(content, isNot(contains('PROD_API_KEY')));
+    });
 
-    test('prodEnv reads PROD_API_BASE_URL from environment', () {
+    test('prodEnv fails fast when PROD_API_BASE_URL is missing', () {
       final code = EnvTemplates.envProd();
       expect(
         code,
-        contains("String.fromEnvironment(\n        'PROD_API_BASE_URL'"),
+        contains("String.fromEnvironment(\n    'PROD_API_BASE_URL'"),
       );
-      expect(
-        code,
-        contains("defaultValue: 'https://jsonplaceholder.typicode.com'"),
-      );
+      expect(code, contains('throw StateError('));
+      expect(code, isNot(contains('jsonplaceholder.typicode.com')));
     });
 
     test('stagEnv reads STAG_API_BASE_URL from environment', () {

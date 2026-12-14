@@ -10,14 +10,23 @@ abstract class Env {
 import 'env.dart';
 
 class ProdEnv implements Env {
+  static const String _rawApiBaseUrl = String.fromEnvironment(
+    'PROD_API_BASE_URL',
+  );
+
   @override
   String get name => 'prod';
 
   @override
-  String get apiBaseUrl => const String.fromEnvironment(
-        'PROD_API_BASE_URL',
-        defaultValue: 'https://jsonplaceholder.typicode.com',
+  String get apiBaseUrl {
+    if (_rawApiBaseUrl.isEmpty) {
+      throw StateError(
+        'PROD_API_BASE_URL must be provided via --dart-define-from-file=.env '
+        'or --dart-define=PROD_API_BASE_URL=... for FLAVOR=prod builds.',
       );
+    }
+    return _rawApiBaseUrl;
+  }
 }
 ''';
 
@@ -92,16 +101,13 @@ class EnvFactory {
 FLAVOR=stag
 
 # ── Production Environment ──────────────────────────────────────────────────
-PROD_API_BASE_URL=https://jsonplaceholder.typicode.com
-PROD_API_KEY=your_production_api_key_here
+PROD_API_BASE_URL=https://api.example.com
 
 # ── Staging Environment ─────────────────────────────────────────────────────
 STAG_API_BASE_URL=https://jsonplaceholder.typicode.com
-STAG_API_KEY=your_staging_api_key_here
 
 # ── Local Development Environment ───────────────────────────────────────────
 LOCAL_API_BASE_URL=http://10.0.2.2:3000
-LOCAL_API_KEY=your_local_dev_key_here
 ''';
 
   static String envExampleFile() => '''
@@ -109,21 +115,18 @@ LOCAL_API_KEY=your_local_dev_key_here
 # ARCLE Environment Template
 # Copy this file to .env and fill in your non-secret client configuration.
 # Security Note: --dart-define-from-file embeds constants in app binaries.
-# Keep privileged credentials on your backend server.
+# Keep privileged credentials and API secrets on your backend server.
 # ─────────────────────────────────────────────────────────────────────────────
 
 FLAVOR=stag
 
 # Production Environment
 PROD_API_BASE_URL=https://api.example.com
-PROD_API_KEY=your_production_api_key
 
 # Staging Environment
 STAG_API_BASE_URL=https://staging.api.example.com
-STAG_API_KEY=your_staging_api_key
 
 # Local Environment
 LOCAL_API_BASE_URL=http://10.0.2.2:3000
-LOCAL_API_KEY=your_local_key
 ''';
 }

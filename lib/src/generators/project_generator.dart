@@ -381,7 +381,6 @@ class ProjectGenerator {
   }
 
   bool _updateDevDependencies(Directory base) {
-    if (state != StateManagement.bloc) return false;
     final pubspecFile = File(_join(base.path, 'pubspec.yaml'));
     if (!pubspecFile.existsSync()) {
       return false;
@@ -392,16 +391,19 @@ class ProjectGenerator {
     }
 
     var updated = content;
-    updated = PubspecEditor.addDevDependency(
-      updated,
-      'build_runner',
-      '^2.15.1',
-    );
-    updated = PubspecEditor.addDevDependency(
-      updated,
-      'injectable_generator',
-      '^3.0.2',
-    );
+    if (state == StateManagement.bloc) {
+      updated = PubspecEditor.addDevDependency(
+        updated,
+        'build_runner',
+        '^2.15.1',
+      );
+      updated = PubspecEditor.addDevDependency(
+        updated,
+        'injectable_generator',
+        '^3.0.2',
+      );
+    }
+    updated = PubspecEditor.addDevDependency(updated, 'mocktail', '^1.0.4');
 
     if (updated == content) {
       return false;
@@ -424,6 +426,7 @@ class ProjectGenerator {
     _updateSettingsGradle(androidDir, versions);
     _updateGradleWrapper(androidDir, versions);
     _updateAppBuildGradle(androidDir);
+    _updateAndroidManifest(androidDir);
     _ensureProguardRules(androidDir);
   }
 
@@ -1032,15 +1035,17 @@ class ProjectGenerator {
     final releaseIndex = lines.indexWhere(
       (line) => line.trim().startsWith('release {'),
     );
-    if (releaseIndex != -1) {
-      final indent = _leadingWhitespace(lines[releaseIndex]);
-      lines.insert(
-        releaseIndex + 1,
-        "$indent        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
-      );
-      return true;
-    }
-    return false;
+    if (releaseIndex == -1) return false;
+    final indent = _leadingWhitespace(lines[releaseIndex]);
+    final additions = <String>[
+      if (!_containsLinePattern(lines, r'^\s*minifyEnabled\s+true'))
+        '$indent        minifyEnabled true',
+      if (!_containsLinePattern(lines, r'^\s*shrinkResources\s+true'))
+        '$indent        shrinkResources true',
+      "$indent        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+    ];
+    lines.insertAll(releaseIndex + 1, additions);
+    return true;
   }
 
   bool _ensureProguardInAppBuildGradleKotlin(List<String> lines) {
@@ -1049,15 +1054,36 @@ class ProjectGenerator {
           line.trim().startsWith('release {') ||
           line.trim().startsWith('getByName("release") {'),
     );
-    if (releaseIndex != -1) {
-      final indent = _leadingWhitespace(lines[releaseIndex]);
-      lines.insert(
-        releaseIndex + 1,
-        '$indent        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
-      );
-      return true;
-    }
-    return false;
+    if (releaseIndex == -1) return false;
+    final indent = _leadingWhitespace(lines[releaseIndex]);
+    final additions = <String>[
+      if (!_containsLinePattern(lines, r'^\s*isMinifyEnabled\s*=\s*true'))
+        '$indent        isMinifyEnabled = true',
+      if (!_containsLinePattern(lines, r'^\s*isShrinkResources\s*=\s*true'))
+        '$indent        isShrinkResources = true',
+      '$indent        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+    ];
+    lines.insertAll(releaseIndex + 1, additions);
+    return true;
+  }
+
+  void _updateAndroidManifest(Directory androidDir) {
+    final manifest = File(
+      '${androidDir.path}${Platform.pathSeparator}app${Platform.pathSeparator}src${Platform.pathSeparator}main${Platform.pathSeparator}AndroidManifest.xml',
+    );
+    if (!manifest.existsSync()) return;
+    final original = manifest.readAsStringSync();
+    if (original.contains('android:allowBackup=')) return;
+    final updated = original.replaceFirstMapped(
+      RegExp(r'<application\b([^>]*)>'),
+      (match) =>
+          '<application\n        android:allowBackup="false"${match.group(1)}>',
+    );
+    if (updated == original) return;
+    manifest.writeAsStringSync(updated);
+    ui.itemUpdated(
+      'android${Platform.pathSeparator}app${Platform.pathSeparator}src${Platform.pathSeparator}main${Platform.pathSeparator}AndroidManifest.xml',
+    );
   }
 
   void _ensureProguardRules(Directory androidDir) {

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../utils/dart_import_normalizer.dart';
 import '../utils/pubspec_editor.dart';
 import '../utils/string_helpers.dart';
 
@@ -62,5 +63,25 @@ class RiverpodProvidersUpdater {
 
     providersFile.writeAsStringSync(content);
     stdout('Updated: lib/core/di/providers.dart');
+  }
+
+  /// Removes feature provider exports matching [featureName] from providers.dart.
+  bool removeFeatureProviders(Directory base, String featureName) {
+    final providersFile = File(
+      '${base.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core'
+      '${Platform.pathSeparator}di${Platform.pathSeparator}providers.dart',
+    );
+    if (!providersFile.existsSync()) return false;
+
+    final snake = StringHelpers.snakeCase(featureName);
+    final original = providersFile.readAsStringSync();
+    final updated = DartImportNormalizer.removeFeatureDirectives(
+      original,
+      snake,
+    );
+    if (updated == original) return false;
+    providersFile.writeAsStringSync(updated);
+    stdout('Updated: lib/core/di/providers.dart');
+    return true;
   }
 }

@@ -3,7 +3,11 @@ import '../utils/string_helpers.dart';
 import 'project_docs_templates.dart';
 
 class FeatureTemplates {
-  static Map<String, String> files(StateManagement state, String name) {
+  static Map<String, String> files(
+    StateManagement state,
+    String name, {
+    NetworkClient network = NetworkClient.dio,
+  }) {
     final snake = StringHelpers.snakeCase(name);
     final className = StringHelpers.pascalCase(name);
 
@@ -33,6 +37,18 @@ class FeatureTemplates {
       ),
       'lib/features/$snake/presentation/widgets/${snake}_card.dart':
           _cardWidget(snake, className),
+      'test/features/$snake/data/model/${snake}_model_test.dart': _modelTest(
+        snake,
+        className,
+      ),
+      'test/features/$snake/data/source/${snake}_remote_source_test.dart':
+          _remoteSourceTest(snake, className, network),
+      'test/features/$snake/data/repository/${snake}_repository_impl_test.dart':
+          _repositoryImplTest(snake, className),
+      'test/features/$snake/domain/usecase/${snake}_usecase_test.dart':
+          _usecaseTest(snake, className),
+      'test/features/$snake/presentation/widgets/${snake}_card_test.dart':
+          _cardWidgetTest(snake, className),
     };
 
     switch (state) {
@@ -66,6 +82,10 @@ class FeatureTemplates {
         snake,
         className,
       ),
+      'test/features/$snake/presentation/bloc/${snake}_bloc_test.dart':
+          _blocBlocTest(snake, className),
+      'test/features/$snake/presentation/pages/${snake}_screen_test.dart':
+          _blocScreenTest(snake, className),
     };
   }
 
@@ -77,6 +97,10 @@ class FeatureTemplates {
           _getxController(snake, className),
       'lib/features/$snake/presentation/bindings/${snake}_binding.dart':
           _getxBinding(snake, className),
+      'test/features/$snake/presentation/controller/${snake}_controller_test.dart':
+          _getxControllerTest(snake, className),
+      'test/features/$snake/presentation/pages/${snake}_screen_test.dart':
+          _getxScreenTest(snake, className),
     };
   }
 
@@ -91,6 +115,10 @@ class FeatureTemplates {
           _riverpodProviders(snake, className),
       'lib/features/$snake/presentation/state/${snake}_state.dart':
           _riverpodState(snake, className),
+      'test/features/$snake/presentation/providers/${snake}_providers_test.dart':
+          _riverpodProvidersTest(snake, className),
+      'test/features/$snake/presentation/pages/${snake}_screen_test.dart':
+          _riverpodScreenTest(snake, className),
     };
   }
 
@@ -751,6 +779,522 @@ class ${className}Card extends StatelessWidget {
       subtitle: Text(entity.id),
     );
   }
+}
+''';
+
+  static String _modelTest(String snake, String className) =>
+      '''
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../../../lib/features/$snake/data/model/${snake}_model.dart';
+
+void main() {
+  group('${className}Model', () {
+    test('fromJson parses values and maps to entity', () {
+      final model = ${className}Model.fromJson({
+        'id': 42,
+        'title': 'Sample $className',
+      });
+      expect(model.id, '42');
+      expect(model.title, 'Sample $className');
+
+      final entity = model.toEntity();
+      expect(entity.id, '42');
+      expect(entity.title, 'Sample $className');
+    });
+
+    test('fromJson falls back to empty strings when keys are null', () {
+      final model = ${className}Model.fromJson(const <String, dynamic>{});
+      expect(model.id, isEmpty);
+      expect(model.title, isEmpty);
+    });
+  });
+}
+''';
+
+  static String _remoteSourceTest(
+    String snake,
+    String className,
+    NetworkClient network,
+  ) {
+    final networkImport = network.isHttp
+        ? "import '../../../../../lib/core/network/http_client.dart';"
+        : "import 'package:dio/dio.dart';";
+    final stubResponse = network.isHttp
+        ? '''
+          const ApiResponse(
+            statusCode: 200,
+            data: <String, dynamic>{
+              'success': true,
+              'message': 'OK',
+              'data': <Map<String, dynamic>>[
+                {'id': '1', 'title': '$className 1'},
+              ],
+            },
+          )'''
+        : '''
+          Response<dynamic>(
+            requestOptions: RequestOptions(path: ApiEndpoints.${StringHelpers.camelCase(snake)}List),
+            statusCode: 200,
+            data: <String, dynamic>{
+              'success': true,
+              'message': 'OK',
+              'data': <Map<String, dynamic>>[
+                {'id': '1', 'title': '$className 1'},
+              ],
+            },
+          )''';
+    final camelName = StringHelpers.camelCase(snake);
+    return '''
+$networkImport
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/network/api_service.dart';
+import '../../../../../lib/core/utils/endpoints.dart';
+import '../../../../../lib/features/$snake/data/source/${snake}_remote_source.dart';
+
+class _MockApiService extends Mock implements ApiService {}
+
+void main() {
+  group('${className}RemoteSource', () {
+    test('fetchData parses response via BaseResponse', () async {
+      final api = _MockApiService();
+      when(() => api.get(ApiEndpoints.${camelName}List)).thenAnswer(
+        (_) async => $stubResponse,
+      );
+
+      final source = ${className}RemoteSource(api);
+      final result = await source.fetchData();
+
+      expect(result.success, isTrue);
+      expect(result.data, isA<List<dynamic>>());
+      verify(() => api.get(ApiEndpoints.${camelName}List)).called(1);
+    });
+  });
+}
+''';
+  }
+
+  static String _repositoryImplTest(String snake, String className) =>
+      '''
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/network/api_failure.dart';
+import '../../../../../lib/core/network/base_response.dart';
+import '../../../../../lib/features/$snake/data/repository/${snake}_repository_impl.dart';
+import '../../../../../lib/features/$snake/data/source/${snake}_remote_source.dart';
+
+class _Mock${className}RemoteSource extends Mock
+    implements ${className}RemoteSource {}
+
+void main() {
+  group('${className}RepositoryImpl', () {
+    test('returns entities on success response', () async {
+      final remote = _Mock${className}RemoteSource();
+      when(remote.fetchData).thenAnswer(
+        (_) async => BaseResponse<dynamic>.success([
+          {'id': '1', 'title': 'First $className'},
+        ]),
+      );
+
+      final repo = ${className}RepositoryImpl(remote);
+      final result = await repo.get${className}Data();
+
+      result.fold(
+        (failure) => fail('Expected success, got \${failure.message}'),
+        (items) {
+          expect(items, hasLength(1));
+          expect(items.first.id, '1');
+          expect(items.first.title, 'First $className');
+        },
+      );
+    });
+
+    test('returns ServerFailure when BaseResponse fails', () async {
+      final remote = _Mock${className}RemoteSource();
+      when(remote.fetchData).thenAnswer(
+        (_) async => const BaseResponse<dynamic>(
+          success: false,
+          message: 'Backend unavailable',
+        ),
+      );
+
+      final repo = ${className}RepositoryImpl(remote);
+      final result = await repo.get${className}Data();
+
+      result.fold(
+        (failure) {
+          expect(failure, isA<ServerFailure>());
+          expect(failure.message, 'Backend unavailable');
+        },
+        (_) => fail('Expected failure'),
+      );
+    });
+
+    test('maps thrown exception to AppFailure', () async {
+      final remote = _Mock${className}RemoteSource();
+      when(remote.fetchData).thenThrow(Exception('boom'));
+
+      final repo = ${className}RepositoryImpl(remote);
+      final result = await repo.get${className}Data();
+
+      expect(result.isLeft(), isTrue);
+    });
+  });
+}
+''';
+
+  static String _usecaseTest(String snake, String className) =>
+      '''
+import 'package:dartz/dartz.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/domain/repository/${snake}_repository.dart';
+import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
+
+class _Mock${className}Repository extends Mock
+    implements ${className}Repository {}
+
+void main() {
+  group('${className}UseCase', () {
+    test('delegates get${className}Data to repository', () async {
+      final repo = _Mock${className}Repository();
+      final items = [${className}Entity(id: '1', title: 'Item 1')];
+      when(repo.get${className}Data).thenAnswer((_) async => Right(items));
+
+      final useCase = ${className}UseCase(repo);
+      final result = await useCase();
+
+      expect(result.getOrElse(() => []), hasLength(1));
+      verify(repo.get${className}Data).called(1);
+    });
+  });
+}
+''';
+
+  static String _cardWidgetTest(String snake, String className) =>
+      '''
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/presentation/widgets/${snake}_card.dart';
+
+void main() {
+  testWidgets('${className}Card displays title and id', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ${className}Card(
+            entity: ${className}Entity(id: 'id-1', title: '$className Row'),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('$className Row'), findsOneWidget);
+    expect(find.text('id-1'), findsOneWidget);
+  });
+}
+''';
+
+  static String _blocBlocTest(String snake, String className) =>
+      '''
+import 'package:dartz/dartz.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/network/api_failure.dart';
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
+import '../../../../../lib/features/$snake/presentation/bloc/${snake}_bloc.dart';
+import '../../../../../lib/features/$snake/presentation/bloc/${snake}_state.dart';
+
+class _Mock${className}UseCase extends Mock implements ${className}UseCase {}
+
+void main() {
+  group('${className}Bloc', () {
+    test('loads items and emits success state', () async {
+      final useCase = _Mock${className}UseCase();
+      when(useCase.call).thenAnswer(
+        (_) async => Right([${className}Entity(id: '1', title: 'Item')]),
+      );
+
+      final bloc = ${className}Bloc(useCase);
+      addTearDown(bloc.close);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(bloc.state.status, ${className}Status.success);
+      expect(bloc.state.items, hasLength(1));
+    });
+
+    test('emits failure state when usecase returns failure', () async {
+      final useCase = _Mock${className}UseCase();
+      when(useCase.call).thenAnswer(
+        (_) async => const Left(ServerFailure('Request failed')),
+      );
+
+      final bloc = ${className}Bloc(useCase);
+      addTearDown(bloc.close);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(bloc.state.status, ${className}Status.failure);
+      expect(bloc.state.message, 'Request failed');
+    });
+  });
+}
+''';
+
+  static String _blocScreenTest(String snake, String className) =>
+      '''
+import 'package:dartz/dartz.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/localization/app_strings.dart';
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
+import '../../../../../lib/features/$snake/presentation/bloc/${snake}_bloc.dart';
+import '../../../../../lib/features/$snake/presentation/pages/${snake}_screen.dart';
+import '../../../../../lib/features/$snake/presentation/widgets/${snake}_card.dart';
+
+class _Mock${className}UseCase extends Mock implements ${className}UseCase {}
+
+void main() {
+  testWidgets('${className}Screen renders loaded items', (tester) async {
+    final useCase = _Mock${className}UseCase();
+    when(useCase.call).thenAnswer(
+      (_) async => Right([${className}Entity(id: '1', title: '$className 1')]),
+    );
+    final bloc = ${className}Bloc(useCase);
+    addTearDown(bloc.close);
+
+    await tester.pumpWidget(
+      BlocProvider<${className}Bloc>.value(
+        value: bloc,
+        child: const MaterialApp(
+          home: ${className}Screen(),
+          locale: Locale('en', 'US'),
+          supportedLocales: AppStrings.supportedLocales,
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(${className}Card), findsOneWidget);
+    expect(find.text('$className 1'), findsOneWidget);
+  });
+}
+''';
+
+  static String _getxControllerTest(String snake, String className) =>
+      '''
+import 'package:dartz/dartz.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/network/api_failure.dart';
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
+import '../../../../../lib/features/$snake/presentation/controller/${snake}_controller.dart';
+
+class _Mock${className}UseCase extends Mock implements ${className}UseCase {}
+
+void main() {
+  setUp(() {
+    Get.testMode = true;
+  });
+
+  tearDown(Get.reset);
+
+  test('${className}Controller populates items on success', () async {
+    final useCase = _Mock${className}UseCase();
+    when(useCase.call).thenAnswer(
+      (_) async => Right([${className}Entity(id: '1', title: 'Item')]),
+    );
+
+    final controller = ${className}Controller(useCase);
+    await controller.load${className}Data();
+
+    expect(controller.items, hasLength(1));
+    expect(controller.error.value, isNull);
+    expect(controller.loading.value, isFalse);
+  });
+
+  test('${className}Controller sets error on failure', () async {
+    final useCase = _Mock${className}UseCase();
+    when(useCase.call).thenAnswer(
+      (_) async => const Left(ServerFailure('Server error')),
+    );
+
+    final controller = ${className}Controller(useCase);
+    await controller.load${className}Data();
+
+    expect(controller.error.value, 'Server error');
+    expect(controller.loading.value, isFalse);
+  });
+}
+''';
+
+  static String _getxScreenTest(String snake, String className) =>
+      '''
+import 'package:dartz/dartz.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/localization/getx_localization.dart';
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
+import '../../../../../lib/features/$snake/presentation/controller/${snake}_controller.dart';
+import '../../../../../lib/features/$snake/presentation/pages/${snake}_screen.dart';
+import '../../../../../lib/features/$snake/presentation/widgets/${snake}_card.dart';
+
+class _Mock${className}UseCase extends Mock implements ${className}UseCase {}
+
+void main() {
+  setUp(() {
+    Get.testMode = true;
+  });
+
+  tearDown(Get.reset);
+
+  testWidgets('${className}Screen renders loaded items', (tester) async {
+    final useCase = _Mock${className}UseCase();
+    when(useCase.call).thenAnswer(
+      (_) async => Right([${className}Entity(id: '1', title: '$className 1')]),
+    );
+    Get.put<${className}Controller>(${className}Controller(useCase));
+
+    await tester.pumpWidget(
+      GetMaterialApp(
+        translations: Language(),
+        locale: const Locale('en', 'US'),
+        home: const ${className}Screen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(${className}Card), findsOneWidget);
+    expect(find.text('$className 1'), findsOneWidget);
+  });
+}
+''';
+
+  static String _riverpodProvidersTest(String snake, String className) =>
+      '''
+import 'package:dartz/dartz.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/network/api_failure.dart';
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
+import '../../../../../lib/features/$snake/presentation/providers/${snake}_providers.dart';
+
+class _Mock${className}UseCase extends Mock implements ${className}UseCase {}
+
+void main() {
+  test('${className}Notifier loads items on success', () async {
+    final useCase = _Mock${className}UseCase();
+    when(useCase.call).thenAnswer(
+      (_) async => Right([${className}Entity(id: '1', title: 'Item')]),
+    );
+
+    final container = ProviderContainer(
+      overrides: [${snake}UseCaseProvider.overrideWithValue(useCase)],
+    );
+    addTearDown(container.dispose);
+
+    container.read(${snake}NotifierProvider);
+    await Future<void>.delayed(Duration.zero);
+
+    final state = container.read(${snake}NotifierProvider);
+    expect(state.items, hasLength(1));
+    expect(state.hasError, isFalse);
+  });
+
+  test('${className}Notifier captures error on failure', () async {
+    final useCase = _Mock${className}UseCase();
+    when(useCase.call).thenAnswer(
+      (_) async => const Left(ServerFailure('Riverpod error')),
+    );
+
+    final container = ProviderContainer(
+      overrides: [${snake}UseCaseProvider.overrideWithValue(useCase)],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(${snake}NotifierProvider.notifier).load();
+
+    final state = container.read(${snake}NotifierProvider);
+    expect(state.hasError, isTrue);
+    expect(state.error, 'Riverpod error');
+  });
+}
+''';
+
+  static String _riverpodScreenTest(String snake, String className) =>
+      '''
+import 'package:dartz/dartz.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../../../../../lib/core/localization/app_strings.dart';
+import '../../../../../lib/features/$snake/domain/entity/${snake}_entity.dart';
+import '../../../../../lib/features/$snake/domain/usecase/${snake}_usecase.dart';
+import '../../../../../lib/features/$snake/presentation/pages/${snake}_screen.dart';
+import '../../../../../lib/features/$snake/presentation/providers/${snake}_providers.dart';
+import '../../../../../lib/features/$snake/presentation/widgets/${snake}_card.dart';
+
+class _Mock${className}UseCase extends Mock implements ${className}UseCase {}
+
+void main() {
+  testWidgets('${className}Screen renders loaded items', (tester) async {
+    final useCase = _Mock${className}UseCase();
+    when(useCase.call).thenAnswer(
+      (_) async => Right([${className}Entity(id: '1', title: '$className 1')]),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [${snake}UseCaseProvider.overrideWithValue(useCase)],
+        child: const MaterialApp(
+          home: ${className}Screen(),
+          locale: Locale('en', 'US'),
+          supportedLocales: AppStrings.supportedLocales,
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(${className}Card), findsOneWidget);
+    expect(find.text('$className 1'), findsOneWidget);
+  });
 }
 ''';
 }

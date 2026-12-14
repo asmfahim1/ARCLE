@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:arcle/src/cli.dart';
 import 'package:arcle/src/utils/console.dart';
 import 'package:arcle/src/utils/version.dart';
@@ -79,5 +81,23 @@ void main() {
         expect(console.lines.join('\n'), isNotEmpty);
       });
     }
+
+    test('--version --json prints valid JSON payload', () async {
+      final console = _BufferConsole();
+      final code = await Cli(console: console).run(['--version', '--json']);
+      expect(code, ExitCode.success.code);
+      final parsed = jsonDecode(console.lines.single) as Map<String, dynamic>;
+      expect(parsed['name'], 'arcle');
+      expect(parsed['version'], arcleVersion);
+    });
+
+    test('resolves command aliases after leading global flags', () async {
+      final console = _BufferConsole();
+      final code = await Cli(
+        console: console,
+      ).run(['--quiet', 'l10n', '--help']);
+      expect(code, ExitCode.success.code);
+      expect(console.lines.join('\n'), contains('localization'));
+    });
   });
 }

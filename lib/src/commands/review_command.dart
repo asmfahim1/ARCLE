@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:io/io.dart';
 
 import '../ui/cli_ui.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/process_runner.dart';
 import '../utils/report_writer.dart';
@@ -16,7 +17,7 @@ class ReviewCommand {
   final ProcessRunner _processRunner;
 
   static ArgParser parser() {
-    return ArgParser()
+    final p = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addFlag('skip-analyze', help: 'Skip dart analyze', negatable: false)
       ..addFlag('skip-format', help: 'Skip dart format check', negatable: false)
@@ -58,9 +59,11 @@ class ReviewCommand {
         help: 'Project directory',
         defaultsTo: Directory.current.path,
       );
+    return CliOptions.addOutputFlags(p);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
 
     if (cmd['help'] == true) {
@@ -75,13 +78,18 @@ class ReviewCommand {
     // reduce the workflow when needed.
 
     if (!targetDir.existsSync()) {
-      ui.error('Directory not found: ${targetDir.path}');
+      final msg = 'Directory not found: ${targetDir.path}';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
       return ExitCode.usage.code;
     }
 
     ui.section('Pre-Commit Review');
     ui.step('PATH    ', targetDir.path);
-    console.line('');
+    ui.raw('');
 
     var passed = 0;
     var failed = 0;
@@ -139,17 +147,29 @@ class ReviewCommand {
     }
 
     // ── summary ──────────────────────────────────────────────────────────────
-    console.line('');
-    console.line('  ─────────────────────────────────────────────────');
+    ui.raw('');
+    ui.raw('  ─────────────────────────────────────────────────');
     final parts = <String>[];
     if (passed > 0) parts.add('$passed passed');
     if (failed > 0) parts.add('$failed failed');
     if (warnings > 0) parts.add('$warnings warning(s)');
-    console.line('  ${parts.join(', ')}');
-    console.line('');
+    ui.raw('  ${parts.join(', ')}');
+    ui.raw('');
 
     if (failed > 0) {
-      ui.error('Review failed — fix issues before committing.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': false,
+          'command': 'review',
+          'path': targetDir.path,
+          'passed': passed,
+          'failed': failed,
+          'warnings': warnings,
+          'checks': report,
+        });
+      } else {
+        ui.error('Review failed — fix issues before committing.');
+      }
       return ExitCode.software.code;
     }
     if (warnings > 0) {
@@ -163,7 +183,20 @@ class ReviewCommand {
       ...report,
       'Summary: ${parts.join(', ')}',
     ]);
-    ui.success('Report saved to docs/${ReportWriter.filenameFor('review')}');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'review',
+        'path': targetDir.path,
+        'passed': passed,
+        'failed': failed,
+        'warnings': warnings,
+        'checks': report,
+        'reportFile': 'docs/${ReportWriter.filenameFor('review')}',
+      });
+    } else {
+      ui.success('Report saved to docs/${ReportWriter.filenameFor('review')}');
+    }
     return ExitCode.success.code;
   }
 
@@ -221,6 +254,7 @@ class ReviewCommand {
 
     final missing = <String>[];
     for (final relPath in changedFiles) {
+      if (_isExcludedFromTestScan(relPath)) continue;
       final testPath = _toTestPath(relPath);
       if (testPath == null) continue;
       final testFile = File(
@@ -237,9 +271,37 @@ class ReviewCommand {
 
     ui.warn('${missing.length} changed file(s) have no test counterpart:');
     for (final f in missing) {
-      console.line('    └ $f');
+      ui.raw('    └ $f');
     }
     return missing.length;
+  }
+
+  bool _isExcludedFromTestScan(String relPath) {
+    if (relPath.endsWith('.g.dart') ||
+        relPath.endsWith('.freezed.dart') ||
+        relPath.endsWith('.config.dart')) {
+      return true;
+    }
+    if (relPath == 'lib/main.dart' ||
+        relPath == 'lib/bootstrap.dart' ||
+        relPath == 'lib/core/utils/endpoints.dart') {
+      return true;
+    }
+    if (relPath.startsWith('lib/core/di/') ||
+        relPath.startsWith('lib/core/route_handler/') ||
+        relPath.startsWith('lib/core/localization/')) {
+      return true;
+    }
+    if (relPath.contains('/domain/entity/') ||
+        relPath.contains('/domain/entities/') ||
+        relPath.contains('/domain/repository/') ||
+        relPath.contains('/domain/repositories/') ||
+        relPath.endsWith('_event.dart') ||
+        relPath.endsWith('_state.dart') ||
+        relPath.endsWith('_binding.dart')) {
+      return true;
+    }
+    return false;
   }
 
   Future<List<String>?> _getChangedDartFiles(

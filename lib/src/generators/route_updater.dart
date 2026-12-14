@@ -135,6 +135,81 @@ class RouteUpdater {
     stdout('Updated: lib/core/route_handler/app_router.dart');
   }
 
+  /// Removes route constant, router case/GetPage, and screen imports for [featureName].
+  bool removeFeatureRoute(
+    Directory base,
+    String featureName,
+    StateManagement state,
+  ) {
+    var changed = false;
+    final snake = _snake(featureName);
+    final className = _pascalCase(snake);
+    final routeName = _camelCase(className);
+
+    final routesFile = File(
+      '${base.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core'
+      '${Platform.pathSeparator}route_handler${Platform.pathSeparator}app_routes.dart',
+    );
+    if (routesFile.existsSync()) {
+      final original = routesFile.readAsStringSync();
+      final linePattern = RegExp(
+        '[ \\t]*static const ${RegExp.escape(routeName)}\\s*=[^;]+;[ \\t]*\\r?\\n?',
+      );
+      final updated = original.replaceAll(linePattern, '');
+      if (updated != original) {
+        routesFile.writeAsStringSync(updated);
+        stdout('Updated: lib/core/route_handler/app_routes.dart');
+        changed = true;
+      }
+    }
+
+    final routerFile = File(
+      '${base.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core'
+      '${Platform.pathSeparator}route_handler${Platform.pathSeparator}app_router.dart',
+    );
+    if (routerFile.existsSync()) {
+      final original = routerFile.readAsStringSync();
+      var updated = DartImportNormalizer.removeFeatureDirectives(
+        original,
+        snake,
+      );
+      if (state == StateManagement.getx) {
+        updated = DartImportNormalizer.removeBalancedCall(
+          updated,
+          RegExp(
+            'GetPage\\(\\s*name:\\s*AppRoutes\\.${RegExp.escape(routeName)}\\b',
+          ),
+        );
+      } else {
+        final casePattern = RegExp(
+          '[ \\t]*case AppRoutes\\.${RegExp.escape(routeName)}:[ \\t]*\\r?\\n[ \\t]*return MaterialPageRoute\\([\\s\\S]*?\\);[ \\t]*\\r?\\n?',
+        );
+        updated = updated.replaceAll(casePattern, '');
+      }
+      if (updated != original) {
+        updated = _normalizeRouterImports(base, updated);
+        routerFile.writeAsStringSync(updated);
+        stdout('Updated: lib/core/route_handler/app_router.dart');
+        changed = true;
+      }
+    }
+
+    return changed;
+  }
+
+  String _snake(String input) {
+    return input
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')
+        .replaceAllMapped(
+          RegExp(r'([a-z0-9])([A-Z])'),
+          (m) => '${m[1]}_${m[2]}',
+        )
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '')
+        .toLowerCase();
+  }
+
   String _normalizeRouterImports(Directory base, String content) {
     return DartImportNormalizer.normalizeContentWithMarker(
       content,

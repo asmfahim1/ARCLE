@@ -3,8 +3,8 @@ import 'package:test/test.dart';
 
 void main() {
   group('Version', () {
-    test('arcleVersion is 3.1.1', () {
-      expect(arcleVersion, '3.1.1');
+    test('arcleVersion is 3.2.0', () {
+      expect(arcleVersion, '3.2.0');
     });
   });
 }

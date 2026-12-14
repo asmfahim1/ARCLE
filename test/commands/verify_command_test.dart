@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:arcle/src/commands/verify_command.dart';
 import 'package:arcle/src/utils/console.dart';
@@ -155,5 +157,212 @@ void main() {
         }
       },
     );
+
+    test(
+      '--check-16kb validates aligned APK, compressed AAB, and ZIP64 + emits JSON',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_v16kb_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}arcle.yaml',
+          ).writeAsStringSync('state: bloc\n');
+
+          final goodSo = _buildElf64So(align: 16384);
+          final badSo = _buildElf64So(align: 4096);
+
+          // 1. Valid 16 KB APK (stored .so aligned at 16384 offset + 16 KB ELF).
+          final goodApk =
+              File('${tempDir.path}${Platform.pathSeparator}good.apk')
+                ..writeAsBytesSync(
+                  _buildSingleEntryZip(
+                    entryName: 'lib/arm64-v8a/libapp.so',
+                    payload: goodSo,
+                    alignData16Kb: true,
+                  ),
+                );
+          final apkConsole = _BufferConsole();
+          final apkCode =
+              await VerifyCommand(
+                apkConsole,
+                processRunner: _FakeProcessRunner(),
+              ).run(
+                VerifyCommand.parser().parse([
+                  '--path',
+                  tempDir.path,
+                  '--skip-analyze',
+                  '--skip-test',
+                  '--skip-codegen',
+                  '--check-16kb',
+                  '--artifact',
+                  goodApk.path,
+                  '--no-interactive',
+                  '--json',
+                ]),
+              );
+          expect(apkCode, ExitCode.success.code);
+          final apkJson =
+              jsonDecode(apkConsole.lines.last) as Map<String, dynamic>;
+          expect(apkJson['ok'], isTrue);
+
+          // 2. Deflated AAB with valid 16 KB ELF + ZIP64 headers passes.
+          final goodAab =
+              File('${tempDir.path}${Platform.pathSeparator}good.aab')
+                ..writeAsBytesSync(
+                  _buildSingleEntryZip(
+                    entryName: 'base/lib/arm64-v8a/libapp.so',
+                    payload: goodSo,
+                    compressionMethod: 8,
+                    useZip64: true,
+                  ),
+                );
+          final aabConsole = _BufferConsole();
+          final aabCode =
+              await VerifyCommand(
+                aabConsole,
+                processRunner: _FakeProcessRunner(),
+              ).run(
+                VerifyCommand.parser().parse([
+                  '--path',
+                  tempDir.path,
+                  '--skip-analyze',
+                  '--skip-test',
+                  '--skip-codegen',
+                  '--check-16kb',
+                  '--artifact',
+                  goodAab.path,
+                  '--no-interactive',
+                  '--json',
+                ]),
+              );
+          expect(aabCode, ExitCode.success.code);
+
+          // 3. AAB with 4 KB PT_LOAD alignment fails cleanly.
+          final badAab = File('${tempDir.path}${Platform.pathSeparator}bad.aab')
+            ..writeAsBytesSync(
+              _buildSingleEntryZip(
+                entryName: 'base/lib/arm64-v8a/libapp.so',
+                payload: badSo,
+              ),
+            );
+          final badCode =
+              await VerifyCommand(
+                _BufferConsole(),
+                processRunner: _FakeProcessRunner(),
+              ).run(
+                VerifyCommand.parser().parse([
+                  '--path',
+                  tempDir.path,
+                  '--skip-analyze',
+                  '--skip-test',
+                  '--skip-codegen',
+                  '--check-16kb',
+                  '--artifact',
+                  badAab.path,
+                  '--no-interactive',
+                ]),
+              );
+          expect(badCode, ExitCode.software.code);
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
+}
+
+Uint8List _buildElf64So({required int align}) {
+  final bytes = Uint8List(64 + 56);
+  final data = ByteData.sublistView(bytes);
+  bytes[0] = 0x7f;
+  bytes[1] = 0x45;
+  bytes[2] = 0x4c;
+  bytes[3] = 0x46;
+  bytes[4] = 2; // ELF64
+  bytes[5] = 1; // little-endian
+  bytes[6] = 1;
+  data.setUint64(32, 64, Endian.little); // e_phoff
+  data.setUint16(54, 56, Endian.little); // e_phentsize
+  data.setUint16(56, 1, Endian.little); // e_phnum
+
+  // PT_LOAD program header at offset 64
+  data.setUint32(64, 1, Endian.little); // p_type = PT_LOAD
+  data.setUint64(72, 0, Endian.little); // p_offset
+  data.setUint64(80, 0, Endian.little); // p_vaddr
+  data.setUint64(112, align, Endian.little); // p_align
+  return bytes;
+}
+
+Uint8List _buildSingleEntryZip({
+  required String entryName,
+  required Uint8List payload,
+  int compressionMethod = 0,
+  bool alignData16Kb = false,
+  bool useZip64 = false,
+}) {
+  final nameBytes = utf8.encode(entryName);
+  final encodedPayload = compressionMethod == 8
+      ? Uint8List.fromList(ZLibCodec(raw: true).encode(payload))
+      : payload;
+  final extraLen = alignData16Kb
+      ? ((16384 - ((30 + nameBytes.length) % 16384)) % 16384)
+      : 0;
+
+  final out = BytesBuilder();
+
+  // Local file header
+  final lfh = ByteData(30);
+  lfh.setUint32(0, 0x04034b50, Endian.little);
+  lfh.setUint16(4, 20, Endian.little);
+  lfh.setUint16(8, compressionMethod, Endian.little);
+  lfh.setUint32(18, encodedPayload.length, Endian.little);
+  lfh.setUint32(22, payload.length, Endian.little);
+  lfh.setUint16(26, nameBytes.length, Endian.little);
+  lfh.setUint16(28, extraLen, Endian.little);
+  out.add(lfh.buffer.asUint8List());
+  out.add(nameBytes);
+  if (extraLen > 0) out.add(Uint8List(extraLen));
+  out.add(encodedPayload);
+
+  final cdOffset = out.length;
+  final cdh = ByteData(46);
+  cdh.setUint32(0, 0x02014b50, Endian.little);
+  cdh.setUint16(4, 20, Endian.little);
+  cdh.setUint16(6, 20, Endian.little);
+  cdh.setUint16(10, compressionMethod, Endian.little);
+  cdh.setUint32(20, encodedPayload.length, Endian.little);
+  cdh.setUint32(24, payload.length, Endian.little);
+  cdh.setUint16(28, nameBytes.length, Endian.little);
+  out.add(cdh.buffer.asUint8List());
+  out.add(nameBytes);
+  final cdSize = out.length - cdOffset;
+
+  if (useZip64) {
+    final eocd64Offset = out.length;
+    final eocd64 = ByteData(56);
+    eocd64.setUint32(0, 0x06064b50, Endian.little);
+    eocd64.setUint64(4, 44, Endian.little);
+    eocd64.setUint16(12, 45, Endian.little);
+    eocd64.setUint16(14, 45, Endian.little);
+    eocd64.setUint64(24, 1, Endian.little);
+    eocd64.setUint64(32, 1, Endian.little);
+    eocd64.setUint64(40, cdSize, Endian.little);
+    eocd64.setUint64(48, cdOffset, Endian.little);
+    out.add(eocd64.buffer.asUint8List());
+
+    final loc = ByteData(20);
+    loc.setUint32(0, 0x07064b50, Endian.little);
+    loc.setUint64(8, eocd64Offset, Endian.little);
+    loc.setUint32(16, 1, Endian.little);
+    out.add(loc.buffer.asUint8List());
+  }
+
+  final eocd = ByteData(22);
+  eocd.setUint32(0, 0x06054b50, Endian.little);
+  eocd.setUint16(8, useZip64 ? 0xFFFF : 1, Endian.little);
+  eocd.setUint16(10, useZip64 ? 0xFFFF : 1, Endian.little);
+  eocd.setUint32(12, useZip64 ? 0xFFFFFFFF : cdSize, Endian.little);
+  eocd.setUint32(16, useZip64 ? 0xFFFFFFFF : cdOffset, Endian.little);
+  out.add(eocd.buffer.asUint8List());
+
+  return out.toBytes();
 }

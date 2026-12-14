@@ -146,5 +146,49 @@ void main() {
         }
       },
     );
+
+    test(
+      'excludes entity, repository interface, event, and state files from missing-test warnings',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_rev_excl_');
+        try {
+          final runner = _FakeProcessRunner((executable, args) {
+            if (executable == 'git' && args.contains('ls-files')) {
+              return ProcessResult(
+                0,
+                0,
+                'lib/features/orders/domain/entity/orders_entity.dart\n'
+                    'lib/features/orders/domain/repository/orders_repository.dart\n'
+                    'lib/features/orders/presentation/bloc/orders_event.dart\n'
+                    'lib/features/orders/presentation/bloc/orders_state.dart\n'
+                    'lib/core/route_handler/app_router.dart\n',
+                '',
+              );
+            }
+            return ProcessResult(0, 0, '', '');
+          });
+
+          final console = _BufferConsole();
+          final cmd = ReviewCommand.parser().parse([
+            '--path',
+            tempDir.path,
+            '--skip-analyze',
+            '--skip-format',
+            '--skip-test',
+            '--skip-ai',
+            '--json',
+          ]);
+          final code = await ReviewCommand(
+            console,
+            processRunner: runner,
+          ).run(cmd);
+
+          expect(code, ExitCode.success.code);
+          expect(console.lines.single, contains('"warnings":0'));
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }

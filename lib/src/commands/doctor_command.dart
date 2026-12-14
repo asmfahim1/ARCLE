@@ -7,6 +7,7 @@ import '../generators/project_generator.dart';
 import '../state_management.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/project_health.dart';
 import '../utils/state_picker.dart';
@@ -19,7 +20,7 @@ class DoctorCommand {
   final ProjectHealthValidator validator;
 
   static ArgParser parser() {
-    return ArgParser()
+    final p = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption(
         'state',
@@ -50,9 +51,11 @@ class DoctorCommand {
         help: 'Prompt for any missing values',
         defaultsTo: true,
       );
+    return CliOptions.addOutputFlags(p);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true) {
       console.line(_usage());
@@ -62,7 +65,7 @@ class DoctorCommand {
     final targetDir = Directory(cmd['path'] as String);
     final config = ArcleConfig.readFrom(targetDir);
     final stateInput = cmd['state'] as String?;
-    final interactive = cmd['interactive'] as bool;
+    final interactive = cmd['interactive'] as bool && !jsonMode;
 
     StateManagement? state;
     if (stateInput != null && stateInput.trim().isNotEmpty) {
@@ -89,6 +92,9 @@ class DoctorCommand {
 
     _printIssues(ui, report);
 
+    var activeReport = report;
+    var appliedFixes = 0;
+
     if (cmd['fix'] == true) {
       final fixed = await _applyFixes(
         ui: ui,
@@ -96,28 +102,51 @@ class DoctorCommand {
         state: report.state,
         force: cmd['force'] as bool,
       );
+      appliedFixes = fixed;
       if (fixed > 0) {
         ui.info('Re-running validation after fixes...');
-        final rerun = await validator.validate(
+        activeReport = await validator.validate(
           targetDir: targetDir,
           explicitState: report.state,
         );
-        _printIssues(ui, rerun);
-        if (!rerun.hasErrors) {
+        _printIssues(ui, activeReport);
+        if (!activeReport.hasErrors && !jsonMode) {
           ui.success('Doctor finished with safe repairs applied.');
           return ExitCode.success.code;
         }
-        return ExitCode.software.code;
+        if (activeReport.hasErrors && !jsonMode) {
+          return ExitCode.software.code;
+        }
+      } else {
+        ui.info('No automatic repairs were applicable.');
       }
-      ui.info('No automatic repairs were applicable.');
     }
 
-    if (report.issues.isEmpty) {
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': !activeReport.hasErrors,
+        'command': 'doctor',
+        'path': targetDir.path,
+        'state': activeReport.state?.label,
+        'appliedFixes': appliedFixes,
+        'issues': activeReport.issues
+            .map(
+              (issue) => {
+                'severity': issue.severity.name,
+                'message': issue.message,
+                if (issue.fixDescription != null) 'fix': issue.fixDescription,
+              },
+            )
+            .toList(),
+      });
+    } else if (activeReport.issues.isEmpty) {
       ui.success('No issues found.');
       return ExitCode.success.code;
     }
 
-    return report.hasErrors ? ExitCode.software.code : ExitCode.success.code;
+    return activeReport.hasErrors
+        ? ExitCode.software.code
+        : ExitCode.success.code;
   }
 
   void _printIssues(CliUi ui, ProjectHealthReport report) {

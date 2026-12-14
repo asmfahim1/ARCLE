@@ -74,4 +74,48 @@ class LocalizationInjector {
       file.writeAsStringSync(updated);
     }
   }
+
+  /// Removes `<snake>_title` localization entries added for [featureName].
+  static int remove(Directory base, String featureName, StateManagement state) {
+    final snake = StringHelpers.snakeCase(featureName);
+    final key = '${snake}_title';
+    var updatedFiles = 0;
+
+    if (state == StateManagement.getx) {
+      final file = File(
+        '${base.path}${Platform.pathSeparator}lib/core/localization/getx_localization.dart',
+      );
+      if (!file.existsSync()) return 0;
+      final original = file.readAsStringSync();
+      final keyPattern = RegExp(
+        "[ \\t]*'${RegExp.escape(key)}'\\s*:[^,\\n]+,[ \\t]*\\r?\\n?",
+      );
+      final updated = original.replaceAll(keyPattern, '');
+      if (updated != original) {
+        file.writeAsStringSync(updated);
+        updatedFiles++;
+      }
+      return updatedFiles;
+    }
+
+    final langsDir = Directory(
+      '${base.path}${Platform.pathSeparator}assets${Platform.pathSeparator}langs',
+    );
+    if (!langsDir.existsSync()) return 0;
+
+    for (final entity in langsDir.listSync()) {
+      if (entity is! File || !entity.path.endsWith('.json')) continue;
+      try {
+        final decoded =
+            jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>;
+        if (!decoded.containsKey(key)) continue;
+        decoded.remove(key);
+        entity.writeAsStringSync(
+          const JsonEncoder.withIndent('  ').convert(decoded),
+        );
+        updatedFiles++;
+      } catch (_) {}
+    }
+    return updatedFiles;
+  }
 }

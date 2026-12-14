@@ -3,6 +3,7 @@ import 'dart:io';
 import '../state_management.dart';
 import '../templates/feature_templates.dart';
 import '../ui/cli_ui.dart';
+import '../utils/arcle_config.dart';
 import '../utils/dart_import_normalizer.dart';
 import '../utils/endpoint_injector.dart';
 import '../utils/file_writer.dart';
@@ -37,7 +38,9 @@ class FeatureGenerator {
       onSkip: (path) => ui.itemSkipped(path),
     );
 
-    final files = FeatureTemplates.files(state, safeName);
+    final config = ArcleConfig.readFrom(base);
+    final network = config?.network ?? NetworkClient.dio;
+    final files = FeatureTemplates.files(state, safeName, network: network);
     final packageName = _readPackageName(base);
     ui.raw('');
     for (final entry in files.entries) {

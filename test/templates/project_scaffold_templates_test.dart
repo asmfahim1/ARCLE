@@ -1,7 +1,13 @@
+import 'dart:io';
+
+import 'package:arcle/src/generators/project_generator.dart';
 import 'package:arcle/src/generators/state/common_project_files.dart';
 import 'package:arcle/src/state_management.dart';
 import 'package:arcle/src/templates/app_templates.dart';
 import 'package:arcle/src/templates/core/route_templates.dart';
+import 'package:arcle/src/templates/feature_templates.dart';
+import 'package:arcle/src/ui/cli_ui.dart';
+import 'package:arcle/src/utils/console.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -88,6 +94,125 @@ void main() {
             'Route observer that saves each navigated route to [AppRouteStorage].',
           ),
         );
+      },
+    );
+
+    test(
+      'common scaffold includes api_client_test and session_manager_test and feature scaffold includes unit/widget tests',
+      () {
+        for (final state in StateManagement.values) {
+          final common = buildCommonProjectFiles(state);
+          expect(
+            common.containsKey('test/core/network/api_client_test.dart'),
+            isTrue,
+          );
+          expect(
+            common.containsKey('test/core/services/session_manager_test.dart'),
+            isTrue,
+          );
+
+          final feature = FeatureTemplates.files(state, 'orders');
+          expect(
+            feature.containsKey(
+              'test/features/orders/data/model/orders_model_test.dart',
+            ),
+            isTrue,
+          );
+          expect(
+            feature.containsKey(
+              'test/features/orders/data/repository/orders_repository_impl_test.dart',
+            ),
+            isTrue,
+          );
+          expect(
+            feature.containsKey(
+              'test/features/orders/domain/usecase/orders_usecase_test.dart',
+            ),
+            isTrue,
+          );
+          expect(
+            feature.containsKey(
+              'test/features/orders/presentation/pages/orders_screen_test.dart',
+            ),
+            isTrue,
+          );
+        }
+      },
+    );
+
+    test(
+      'ProjectGenerator adds mocktail, R8 minify/shrink flags, and allowBackup=false',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_sec_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+          ).writeAsStringSync('''
+name: sec_app
+version: 1.0.0+1
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+''');
+          final gradleKts = File(
+            '${tempDir.path}${Platform.pathSeparator}android${Platform.pathSeparator}app${Platform.pathSeparator}build.gradle.kts',
+          )..parent.createSync(recursive: true);
+          gradleKts.writeAsStringSync('''
+android {
+    compileSdk = 34
+    defaultConfig {
+        minSdk = 21
+        targetSdk = 34
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+}
+flutter {
+}
+dependencies {
+}
+''');
+          final manifest = File(
+            '${tempDir.path}${Platform.pathSeparator}android${Platform.pathSeparator}app${Platform.pathSeparator}src${Platform.pathSeparator}main${Platform.pathSeparator}AndroidManifest.xml',
+          )..parent.createSync(recursive: true);
+          manifest.writeAsStringSync(
+            '<manifest><application android:label="sec_app"></application></manifest>',
+          );
+
+          final generator = ProjectGenerator(
+            ui: CliUi(Console(enableColor: false, hasTerminal: false)),
+            state: StateManagement.riverpod,
+            stateVersion: null,
+            force: true,
+            projectName: 'sec_app',
+          );
+          await generator.scaffold(tempDir);
+
+          final pubspec = File(
+            '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+          ).readAsStringSync();
+          expect(pubspec, contains('mocktail: ^1.0.4'));
+
+          final updatedGradle = gradleKts.readAsStringSync();
+          expect(updatedGradle, contains('isMinifyEnabled = true'));
+          expect(updatedGradle, contains('isShrinkResources = true'));
+          expect(updatedGradle, contains('proguard-rules.pro'));
+
+          expect(
+            manifest.readAsStringSync(),
+            contains('android:allowBackup="false"'),
+          );
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
       },
     );
   });

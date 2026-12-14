@@ -99,5 +99,21 @@ void main() {
       expect(code, contains('method: method,'));
       expect(code, contains("method: 'POST',"));
     });
+
+    test(
+      'dioClient and httpClient wire TokenRefresher, session expiry, backoff retry, and pinning',
+      () {
+        for (final code in [
+          ApiTemplates.dioClient(StateManagement.riverpod),
+          ApiTemplates.httpClient(StateManagement.riverpod),
+        ]) {
+          expect(code, contains('typedef TokenRefresher'));
+          expect(code, contains('typedef CertificateValidator'));
+          expect(code, contains('pinnedCertificates'));
+          expect(code, contains('clearSession(expired: true)'));
+          expect(code, contains('_backoffDelay'));
+        }
+      },
+    );
   });
 }

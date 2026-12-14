@@ -8,30 +8,62 @@ class ApiTemplates {
     final injectableAnno = state == StateManagement.bloc
         ? '@lazySingleton\n'
         : '';
+    final ignoreAnno = state == StateManagement.bloc ? '@ignoreParam ' : '';
     return '''
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
+
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 $injectableImport
 import '../env/env_factory.dart';
 import '../services/session_manager.dart';
 import '../utils/logger.dart';
 
-/// Professional HTTP client with interceptors for auth, logging, and error handling.
-/// 
-/// Features:
-/// - Automatic token injection
-/// - Request/response logging (debug mode only, secrets redacted)
-/// - Automatic 401 handling with single-flight token refresh support
-/// - Request cancellation support
+/// Callback used to refresh an expired access token.
+typedef TokenRefresher = Future<bool> Function(String refreshToken);
+
+/// Custom TLS certificate pinning / validation hook.
+typedef CertificateValidator = bool Function(
+  X509Certificate cert,
+  String host,
+  int port,
+);
+
+/// Production HTTP client with auth injection, single-flight 401 refresh,
+/// idempotent transient retry with jittered backoff, and optional TLS pinning.
 $injectableAnno
 class DioClient {
-  DioClient(this._sessionManager) {
-    _dio = Dio(_baseOptions);
+  DioClient(
+    this._sessionManager, [
+    ${ignoreAnno}TokenRefresher? onRefreshToken,
+    ${ignoreAnno}String refreshPath = '/auth/refresh',
+    ${ignoreAnno}int maxRetries = 2,
+    ${ignoreAnno}Duration retryBaseDelay = const Duration(milliseconds: 300),
+    ${ignoreAnno}CertificateValidator? certificateValidator,
+    ${ignoreAnno}List<List<int>> pinnedCertificates = const [],
+    ${ignoreAnno}Dio? dio,
+  ]) : _onRefreshToken = onRefreshToken,
+       _refreshPath = refreshPath,
+       _maxRetries = maxRetries < 0 ? 0 : maxRetries,
+       _retryBaseDelay = retryBaseDelay {
+    _dio = dio ?? Dio(_baseOptions);
+    if (certificateValidator != null || pinnedCertificates.isNotEmpty) {
+      _configurePinning(
+        certificateValidator: certificateValidator,
+        pinnedCertificates: pinnedCertificates,
+      );
+    }
     _addInterceptors();
   }
 
   final SessionManager _sessionManager;
+  final TokenRefresher? _onRefreshToken;
+  final String _refreshPath;
+  final int _maxRetries;
+  final Duration _retryBaseDelay;
+  final Random _random = Random();
   late final Dio _dio;
   final Map<String, CancelToken> _cancelTokens = {};
   Completer<bool>? _refreshCompleter;
@@ -49,13 +81,34 @@ class DioClient {
     validateStatus: (status) => status != null && status < 400,
   );
 
+  void _configurePinning({
+    CertificateValidator? certificateValidator,
+    required List<List<int>> pinnedCertificates,
+  }) {
+    _dio.httpClientAdapter = IOHttpClientAdapter(
+      validateCertificate: (cert, host, port) {
+        if (cert == null) return false;
+        if (pinnedCertificates.isNotEmpty &&
+            !pinnedCertificates.any((pin) => _bytesEqual(cert.der, pin))) {
+          return false;
+        }
+        if (certificateValidator != null) {
+          return certificateValidator(cert, host, port);
+        }
+        return true;
+      },
+    );
+  }
+
   void _addInterceptors() {
     _dio.interceptors.add(
       QueuedInterceptorsWrapper(
         onRequest: (options, handler) async {
-          final token = await _sessionManager.getToken();
-          if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer \$token';
+          if (options.extra['_skipAuth'] != true) {
+            final token = await _sessionManager.getToken();
+            if (token != null && token.isNotEmpty) {
+              options.headers['Authorization'] = 'Bearer \$token';
+            }
           }
           return handler.next(options);
         },
@@ -79,18 +132,37 @@ class DioClient {
             responseBody: e.response?.data,
           );
 
+          final options = e.requestOptions;
           if (e.response?.statusCode == 401 &&
-              e.requestOptions.extra['_retried'] != true) {
+              options.extra['_skipAuth'] != true &&
+              options.extra['_retried'] != true) {
             final refreshed = await _attemptTokenRefresh();
             if (refreshed) {
               try {
-                final retryResponse = await _retry(e.requestOptions);
+                final retryResponse = await _retry(options);
                 return handler.resolve(retryResponse);
               } catch (_) {
                 return handler.next(e);
               }
             } else {
-              await _sessionManager.clearSession();
+              await _sessionManager.clearSession(expired: true);
+            }
+          }
+
+          if (_shouldRetryError(e)) {
+            final attempt = (options.extra['_retryCount'] as int?) ?? 0;
+            if (attempt < _maxRetries) {
+              await Future<void>.delayed(_backoffDelay(attempt));
+              if (options.cancelToken?.isCancelled == true) {
+                return handler.next(e);
+              }
+              try {
+                options.extra['_retryCount'] = attempt + 1;
+                final retryResponse = await _dio.fetch<dynamic>(options);
+                return handler.resolve(retryResponse);
+              } on DioException catch (retryErr) {
+                return handler.next(retryErr);
+              }
             }
           }
 
@@ -113,23 +185,80 @@ class DioClient {
         return false;
       }
 
-      // TODO: Implement your token refresh logic here
-      // final response = await _dio.post('/auth/refresh', data: {'refresh_token': refreshToken});
-      // await _sessionManager.updateTokens(
-      //   accessToken: response.data['access_token'],
-      //   refreshToken: response.data['refresh_token'],
-      // );
-      // completer.complete(true);
-      // return true;
+      if (_onRefreshToken != null) {
+        final ok = await _onRefreshToken(refreshToken);
+        completer.complete(ok);
+        return ok;
+      }
 
-      completer.complete(false);
-      return false;
+      if (_refreshPath.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+
+      final refreshDio = Dio(_dio.options)
+        ..httpClientAdapter = _dio.httpClientAdapter;
+      final response = await refreshDio.post<dynamic>(
+        _refreshPath,
+        data: {'refresh_token': refreshToken},
+        options: Options(extra: const {'_skipAuth': true}),
+      );
+      final raw = response.data;
+      final payload = (raw is Map<String, dynamic> && raw['data'] is Map)
+          ? Map<String, dynamic>.from(raw['data'] as Map)
+          : (raw is Map<String, dynamic> ? raw : const <String, dynamic>{});
+      final nextAccess = payload['access_token']?.toString();
+      final nextRefresh = payload['refresh_token']?.toString();
+      if (nextAccess == null || nextAccess.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+
+      await _sessionManager.updateTokens(
+        accessToken: nextAccess,
+        refreshToken: (nextRefresh != null && nextRefresh.isNotEmpty)
+            ? nextRefresh
+            : null,
+      );
+      completer.complete(true);
+      return true;
     } catch (_) {
       completer.complete(false);
       return false;
     } finally {
       _refreshCompleter = null;
     }
+  }
+
+  bool _shouldRetryError(DioException e) {
+    if (CancelToken.isCancel(e)) return false;
+    final method = e.requestOptions.method.toUpperCase();
+    if (method != 'GET' && method != 'HEAD' && method != 'OPTIONS') {
+      return false;
+    }
+    final status = e.response?.statusCode;
+    if (status == 429 || status == 502 || status == 503 || status == 504) {
+      return true;
+    }
+    return e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.connectionError;
+  }
+
+  Duration _backoffDelay(int attempt) {
+    final baseMs = _retryBaseDelay.inMilliseconds;
+    if (baseMs <= 0) return Duration.zero;
+    final jitter = _random.nextInt((baseMs ~/ 2) + 1);
+    return Duration(milliseconds: (baseMs * (1 << attempt)) + jitter);
+  }
+
+  static bool _bytesEqual(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
   }
 
   Future<Response<dynamic>> _retry(RequestOptions options) async {
@@ -518,15 +647,29 @@ class PaginatedResponse<T> {
     final injectableAnno = state == StateManagement.bloc
         ? '@lazySingleton\n'
         : '';
+    final ignoreAnno = state == StateManagement.bloc ? '@ignoreParam ' : '';
     return '''
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 $injectableImport
 import '../env/env_factory.dart';
 import '../services/session_manager.dart';
 import '../utils/logger.dart';
+
+/// Callback used to refresh an expired access token.
+typedef TokenRefresher = Future<bool> Function(String refreshToken);
+
+/// Custom TLS certificate pinning / validation hook.
+typedef CertificateValidator = bool Function(
+  X509Certificate cert,
+  String host,
+  int port,
+);
 
 /// Lightweight, structured response object returned by HTTP operations.
 class ApiResponse {
@@ -543,16 +686,60 @@ class ApiResponse {
   bool get isSuccess => statusCode >= 200 && statusCode < 300;
 }
 
-/// Robust HTTP client based on package:http with auth injection, logging, and retry.
+/// Robust HTTP client based on package:http with auth injection, single-flight
+/// 401 refresh, idempotent transient retry with backoff, and optional TLS pinning.
 $injectableAnno
 class ApiHttpClient {
-  ApiHttpClient(this._sessionManager, [http.Client? client])
-    : _innerClient = client ?? http.Client();
+  ApiHttpClient(
+    this._sessionManager, [
+    ${ignoreAnno}http.Client? client,
+    ${ignoreAnno}TokenRefresher? onRefreshToken,
+    ${ignoreAnno}String refreshPath = '/auth/refresh',
+    ${ignoreAnno}int maxRetries = 2,
+    ${ignoreAnno}Duration retryBaseDelay = const Duration(milliseconds: 300),
+    ${ignoreAnno}CertificateValidator? certificateValidator,
+    ${ignoreAnno}List<List<int>> pinnedCertificates = const [],
+  ]) : _innerClient =
+           client ??
+           _buildClient(
+             certificateValidator: certificateValidator,
+             pinnedCertificates: pinnedCertificates,
+           ),
+       _onRefreshToken = onRefreshToken,
+       _refreshPath = refreshPath,
+       _maxRetries = maxRetries < 0 ? 0 : maxRetries,
+       _retryBaseDelay = retryBaseDelay;
 
   final SessionManager _sessionManager;
   final http.Client _innerClient;
+  final TokenRefresher? _onRefreshToken;
+  final String _refreshPath;
+  final int _maxRetries;
+  final Duration _retryBaseDelay;
+  final Random _random = Random();
   final Map<String, Completer<void>> _cancelTokens = {};
   Completer<bool>? _refreshCompleter;
+
+  static http.Client _buildClient({
+    CertificateValidator? certificateValidator,
+    required List<List<int>> pinnedCertificates,
+  }) {
+    if (certificateValidator == null && pinnedCertificates.isEmpty) {
+      return http.Client();
+    }
+    final ioClient = HttpClient();
+    ioClient.badCertificateCallback = (cert, host, port) {
+      if (pinnedCertificates.isNotEmpty &&
+          !pinnedCertificates.any((pin) => _bytesEqual(cert.der, pin))) {
+        return false;
+      }
+      if (certificateValidator != null) {
+        return certificateValidator(cert, host, port);
+      }
+      return true;
+    };
+    return IOClient(ioClient);
+  }
 
   String get baseUrl => EnvFactory.current().apiBaseUrl;
 
@@ -629,7 +816,40 @@ class ApiHttpClient {
     }
 
     try {
-      var response = await execute();
+      var attempt = 0;
+      late http.Response response;
+      while (true) {
+        try {
+          response = await execute();
+          if (_isRetryable(method, response.statusCode) &&
+              attempt < _maxRetries &&
+              !(_cancelTokens[cancelKey]?.isCompleted ?? false)) {
+            await Future<void>.delayed(_backoffDelay(attempt));
+            attempt++;
+            continue;
+          }
+          break;
+        } on TimeoutException {
+          if (_isIdempotent(method) &&
+              attempt < _maxRetries &&
+              !(_cancelTokens[cancelKey]?.isCompleted ?? false)) {
+            await Future<void>.delayed(_backoffDelay(attempt));
+            attempt++;
+            continue;
+          }
+          rethrow;
+        } on SocketException {
+          if (_isIdempotent(method) &&
+              attempt < _maxRetries &&
+              !(_cancelTokens[cancelKey]?.isCompleted ?? false)) {
+            await Future<void>.delayed(_backoffDelay(attempt));
+            attempt++;
+            continue;
+          }
+          rethrow;
+        }
+      }
+
       AppLogger.apiCall(
         method: method,
         url: uri.toString(),
@@ -645,7 +865,7 @@ class ApiHttpClient {
           requestHeaders.addAll(retryHeaders);
           response = await execute();
         } else {
-          await _sessionManager.clearSession();
+          await _sessionManager.clearSession(expired: true);
         }
       }
 
@@ -830,14 +1050,89 @@ class ApiHttpClient {
         completer.complete(false);
         return false;
       }
-      completer.complete(false);
-      return false;
+
+      if (_onRefreshToken != null) {
+        final ok = await _onRefreshToken(refreshToken);
+        completer.complete(ok);
+        return ok;
+      }
+
+      if (_refreshPath.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+
+      final refreshResponse = await _innerClient
+          .post(
+            buildUri(_refreshPath),
+            headers: const {
+              HttpHeaders.acceptHeader: 'application/json',
+              HttpHeaders.contentTypeHeader: 'application/json',
+            },
+            body: jsonEncode({'refresh_token': refreshToken}),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      if (refreshResponse.statusCode < 200 ||
+          refreshResponse.statusCode >= 300) {
+        completer.complete(false);
+        return false;
+      }
+
+      final raw = _decodeBody(refreshResponse.body);
+      final payload = (raw is Map<String, dynamic> && raw['data'] is Map)
+          ? Map<String, dynamic>.from(raw['data'] as Map)
+          : (raw is Map<String, dynamic> ? raw : const <String, dynamic>{});
+      final nextAccess = payload['access_token']?.toString();
+      final nextRefresh = payload['refresh_token']?.toString();
+      if (nextAccess == null || nextAccess.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+
+      await _sessionManager.updateTokens(
+        accessToken: nextAccess,
+        refreshToken: (nextRefresh != null && nextRefresh.isNotEmpty)
+            ? nextRefresh
+            : null,
+      );
+      completer.complete(true);
+      return true;
     } catch (_) {
       completer.complete(false);
       return false;
     } finally {
       _refreshCompleter = null;
     }
+  }
+
+  bool _isIdempotent(String method) {
+    final upper = method.toUpperCase();
+    return upper == 'GET' || upper == 'HEAD' || upper == 'OPTIONS';
+  }
+
+  bool _isRetryable(String method, int statusCode) {
+    return _isIdempotent(method) &&
+        (statusCode == 429 ||
+            statusCode == 502 ||
+            statusCode == 503 ||
+            statusCode == 504);
+  }
+
+  Duration _backoffDelay(int attempt) {
+    final baseMs = _retryBaseDelay.inMilliseconds;
+    if (baseMs <= 0) return Duration.zero;
+    final jitter = _random.nextInt((baseMs ~/ 2) + 1);
+    return Duration(milliseconds: (baseMs * (1 << attempt)) + jitter);
+  }
+
+  static bool _bytesEqual(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
   }
 
   void cancelRequest(String key) {

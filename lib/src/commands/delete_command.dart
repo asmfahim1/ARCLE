@@ -3,22 +3,35 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:io/io.dart';
 
+import '../generators/bloc_providers_updater.dart';
+import '../generators/riverpod_providers_updater.dart';
+import '../generators/route_updater.dart';
 import '../state_management.dart';
 import '../templates/core/localization_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
+import '../utils/dart_import_normalizer.dart';
+import '../utils/endpoint_injector.dart';
+import '../utils/history_writer.dart';
+import '../utils/identifier_validator.dart';
+import '../utils/localization_injector.dart';
+import '../utils/process_runner.dart';
 import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
+import '../utils/string_helpers.dart';
 
-/// Handles `arcle delete locale <code>` and `arcle del locale <code>`.
+/// Handles `arcle delete feature <name>` and `arcle delete locale <code>`.
 class DeleteCommand {
-  DeleteCommand(this.console);
+  DeleteCommand(this.console, {ProcessRunner? processRunner})
+    : _processRunner = processRunner ?? const SystemProcessRunner();
 
   final Console console;
+  final ProcessRunner _processRunner;
 
-  static ArgParser parser() {
-    final localeParser = ArgParser()
+  static ArgParser _commonParser() {
+    final p = ArgParser()
       ..addOption(
         'state',
         abbr: 's',
@@ -36,12 +49,23 @@ class DeleteCommand {
         abbr: 'f',
         help: 'Skip confirmation prompt',
         negatable: false,
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        help: 'Prompt for missing values / confirmation',
+        defaultsTo: true,
       );
+    return CliOptions.addOutputFlags(p, dryRun: true);
+  }
 
+  static ArgParser parser() {
     return ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
-      ..addCommand('locale', localeParser)
-      ..addCommand('loc', localeParser); // short alias
+      ..addCommand('locale', _commonParser())
+      ..addCommand('loc', _commonParser())
+      ..addCommand('feature', _commonParser())
+      ..addCommand('feat', _commonParser());
   }
 
   Future<int> run(ArgResults cmd) async {
@@ -55,6 +79,9 @@ class DeleteCommand {
       case 'locale':
       case 'loc':
         return _runDeleteLocale(cmd.command!);
+      case 'feature':
+      case 'feat':
+        return _runDeleteFeature(cmd.command!);
       default:
         ui.error('Unknown delete subcommand: ${cmd.command!.name}');
         console.line(_usage());
@@ -186,6 +213,220 @@ class DeleteCommand {
     return ExitCode.success.code;
   }
 
+  // ─── Delete feature ───────────────────────────────────────────────────────
+
+  Future<int> _runDeleteFeature(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final dryRun = CliOptions.readBool(cmd, 'dry-run');
+    final force = CliOptions.readBool(cmd, 'force');
+    final interactive = CliOptions.readBool(cmd, 'interactive');
+    final ui = CliUi(console);
+
+    final rawName = cmd.rest.isNotEmpty ? cmd.rest.first.trim() : null;
+    if (rawName == null || rawName.isEmpty) {
+      const msg = 'Missing feature name. Usage: arcle delete feature <name>';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
+      return ExitCode.usage.code;
+    }
+
+    final snake = StringHelpers.snakeCase(rawName);
+    final validationError = IdentifierValidator.validateFeatureName(
+      rawName,
+      snake,
+    );
+    if (validationError != null) {
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': validationError});
+      } else {
+        ui.error(validationError);
+      }
+      return ExitCode.usage.code;
+    }
+
+    if (snake == 'demo' || snake == 'settings') {
+      final msg = 'Cannot delete built-in core module "$snake".';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
+      return ExitCode.usage.code;
+    }
+
+    final targetDir = Directory(cmd['path'] as String);
+    if (!targetDir.existsSync()) {
+      final msg = 'Project directory does not exist: ${targetDir.path}';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
+      return ExitCode.software.code;
+    }
+
+    final config = ArcleConfig.readFrom(targetDir);
+    final stateInput = cmd['state'] as String?;
+    StateManagement? state;
+    if (stateInput != null && stateInput.trim().isNotEmpty) {
+      state = StatePicker(console).resolve(stateInput, interactive: false);
+    } else if (config?.state != null) {
+      state = config!.state;
+      ui.info(
+        'Detected state management from ${ArcleConfig.filename}: ${state.label}.',
+      );
+    } else {
+      state = StatePicker(
+        console,
+      ).resolve(null, interactive: interactive && !jsonMode);
+    }
+
+    if (state == null) {
+      const msg =
+          'No state management selected. Use --state bloc|getx|riverpod.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
+      return ExitCode.usage.code;
+    }
+
+    final featureDir = Directory(_join(targetDir.path, 'lib/features/$snake'));
+    final testFeatureDir = Directory(
+      _join(targetDir.path, 'test/features/$snake'),
+    );
+    if (!featureDir.existsSync() && !testFeatureDir.existsSync()) {
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'delete feature',
+          'feature': snake,
+          'deleted': false,
+          'dryRun': dryRun,
+        });
+      } else {
+        ui.info('Feature "$snake" is not present in this project.');
+      }
+      return ExitCode.success.code;
+    }
+
+    if (!force && !dryRun) {
+      if (!interactive || jsonMode) {
+        const msg = 'Pass --force to delete a feature non-interactively.';
+        if (jsonMode) {
+          CliOptions.printJson(console, {'ok': false, 'error': msg});
+        } else {
+          ui.error(msg);
+        }
+        return ExitCode.usage.code;
+      }
+      final answer = console.prompt(
+        'Remove feature "$snake" and its wired routes/DI/tests? [y/N]: ',
+      );
+      if ((answer ?? '').trim().toLowerCase() != 'y') {
+        ui.info('Cancelled.');
+        return ExitCode.success.code;
+      }
+    }
+
+    final planned = <String>[
+      if (featureDir.existsSync()) 'lib/features/$snake/',
+      if (testFeatureDir.existsSync()) 'test/features/$snake/',
+    ];
+
+    if (dryRun) {
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'delete feature',
+          'feature': snake,
+          'state': state.label,
+          'dryRun': true,
+          'wouldRemove': planned,
+        });
+      } else {
+        ui.section('Delete Feature (Dry Run)');
+        for (final path in planned) {
+          ui.raw('    - $path (dry-run)');
+        }
+        ui.info('Would prune routes, DI providers, endpoints, and l10n keys.');
+      }
+      return ExitCode.success.code;
+    }
+
+    ui.section('Delete Feature');
+    ui.step('FEATURE ', snake);
+    ui.step('STATE   ', state.label);
+
+    if (featureDir.existsSync()) {
+      featureDir.deleteSync(recursive: true);
+      ui.raw(
+        '    ${console.color('-', ConsoleColor.red)} lib/features/$snake/',
+      );
+    }
+    if (testFeatureDir.existsSync()) {
+      testFeatureDir.deleteSync(recursive: true);
+      ui.raw(
+        '    ${console.color('-', ConsoleColor.red)} test/features/$snake/',
+      );
+    }
+
+    RouteUpdater(
+      stdout: ui.log,
+      stderr: ui.logError,
+    ).removeFeatureRoute(targetDir, snake, state);
+
+    if (state == StateManagement.bloc) {
+      BlocProvidersUpdater(
+        stdout: ui.log,
+        stderr: ui.logError,
+      ).removeFeatureBlocProvider(targetDir, snake);
+    } else if (state == StateManagement.riverpod) {
+      RiverpodProvidersUpdater(
+        stdout: ui.log,
+        stderr: ui.logError,
+      ).removeFeatureProviders(targetDir, snake);
+    }
+
+    final endpointsRemoved = EndpointInjector.remove(targetDir, snake);
+    if (endpointsRemoved) {
+      ui.itemUpdated('lib/core/utils/endpoints.dart');
+    }
+
+    final l10nRemoved = LocalizationInjector.remove(targetDir, snake, state);
+    if (l10nRemoved > 0) {
+      ui.itemUpdated('localization (${snake}_title removed)');
+    }
+
+    await DartImportNormalizer.formatProjectDir(_processRunner, targetDir);
+
+    HistoryWriter.appendRoot(
+      targetDir,
+      summary: 'Feature "$snake" removed.',
+      feature: snake,
+    );
+
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'delete feature',
+        'feature': snake,
+        'state': state.label,
+        'deleted': true,
+        'removed': planned,
+        'endpointsRemoved': endpointsRemoved,
+        'l10nFilesUpdated': l10nRemoved,
+      });
+    } else {
+      ui.success('Feature "$snake" removed cleanly.');
+    }
+    return ExitCode.success.code;
+  }
+
   // ─── app_strings.dart modifiers ───────────────────────────────────────────
 
   String _removeSupportedLocale(String content, String langCode) {
@@ -287,18 +528,22 @@ class DeleteCommand {
   String _usage() {
     return [
       'Usage:',
-      '  arcle delete locale <code> [options]',
-      '  arcle delete loc <code>    [options]   (short form)',
-      '  arcle del    locale <code> [options]   (del alias)',
+      '  arcle delete feature <name> [options]',
+      '  arcle delete locale <code>  [options]',
+      '  arcle del    feature <name> [options]',
       '',
       'Options:',
-      '  -s, --state   bloc | getx | riverpod',
-      '  -p, --path    Project directory (default: current)',
-      '  -f, --force   Skip confirmation prompt',
+      '  -s, --state       bloc | getx | riverpod',
+      '  -p, --path        Project directory (default: current)',
+      '  -f, --force       Skip confirmation prompt',
+      '      --dry-run     Preview removal without modifying files',
+      '      --json        Emit machine-readable JSON output',
+      '      --quiet       Suppress decorative progress output',
       '',
       'Examples:',
+      '  arcle delete feature orders --force',
+      '  arcle delete feature orders --dry-run --json',
       '  arcle delete locale en',
-      '  arcle del locale bn',
     ].join('\n');
   }
 }

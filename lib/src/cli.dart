@@ -21,6 +21,7 @@ import 'commands/review_command.dart';
 import 'commands/upgrade_command.dart';
 import 'commands/verify_command.dart';
 import 'ui/cli_ui.dart';
+import 'utils/cli_options.dart';
 import 'utils/command_suggester.dart';
 import 'utils/console.dart';
 import 'utils/first_run.dart';
@@ -37,18 +38,34 @@ class Cli {
     final parser = _buildParser();
     final normalizedArgs = _normalizeArgs(args);
 
+    final isJsonGlobal = args.contains('--json');
+    final isQuietGlobal = args.contains('--quiet') || isJsonGlobal;
+    console.jsonOutput = isJsonGlobal;
+    console.quietOutput = isQuietGlobal;
+
     late ArgResults results;
     try {
       results = parser.parse(normalizedArgs);
     } on ArgParserException catch (e) {
-      ui.error(e.message);
-      console.line('');
-      ui.info('Run ${console.bold('arcle --help')} for usage information.');
+      if (isJsonGlobal) {
+        CliOptions.printJson(console, {'ok': false, 'error': e.message});
+      } else {
+        ui.error(e.message);
+        console.line('');
+        ui.info('Run ${console.bold('arcle --help')} for usage information.');
+      }
       return ExitCode.usage.code;
     }
 
     if (results['version'] == true) {
-      console.line('ARCLE CLI v$arcleVersion');
+      if (isJsonGlobal) {
+        CliOptions.printJson(console, {
+          'name': 'arcle',
+          'version': arcleVersion,
+        });
+      } else {
+        console.line('ARCLE CLI v$arcleVersion');
+      }
       return ExitCode.success.code;
     }
 
@@ -77,7 +94,7 @@ class Cli {
     }
 
     final isNonInteractive =
-        args.contains('--no-interactive') || args.contains('--json');
+        args.contains('--no-interactive') || isJsonGlobal || isQuietGlobal;
     FirstRunTracker(ui).greetOnce(interactive: !isNonInteractive);
 
     final cmd = results.command!;
@@ -161,12 +178,18 @@ class Cli {
       return ['review', ...args.skip(1)];
     }
 
-    final commandReplacement = commandAliases[args.first];
-    if (commandReplacement != null) {
-      return [commandReplacement, ...args.skip(1)];
+    final normalized = List<String>.from(args);
+    final firstTokenIndex = normalized.indexWhere(
+      (token) => !token.startsWith('-'),
+    );
+    if (firstTokenIndex != -1) {
+      final commandReplacement = commandAliases[normalized[firstTokenIndex]];
+      if (commandReplacement != null) {
+        normalized[firstTokenIndex] = commandReplacement;
+      }
     }
 
-    return args;
+    return normalized;
   }
 
   ArgParser _buildParser() {
@@ -182,6 +205,16 @@ class Cli {
         abbr: 'v',
         negatable: false,
         help: 'Print ARCLE CLI version',
+      )
+      ..addFlag(
+        'json',
+        negatable: false,
+        help: 'Emit machine-readable JSON output',
+      )
+      ..addFlag(
+        'quiet',
+        negatable: false,
+        help: 'Suppress decorative progress output',
       );
     parser.addCommand('create', CreateCommand.parser());
     parser.addCommand('init', InitCommand.parser());
@@ -271,7 +304,7 @@ class Cli {
       '         alias: autodi',
       '    🔧  gen-di             Generate DI files only (manual control)',
       '         alias: di',
-      '    🔨  build              Build APK or AppBundle (debug or release)',
+      '    🔨  build              Build APK, AppBundle, or iOS IPA (debug or release)',
       '         alias: b',
       '    📚  gen-doc            Generate architecture documentation (.docx / .tex)',
       '         alias: docs',
@@ -286,7 +319,7 @@ class Cli {
       '    🧹  organize imports   Organize full package imports',
       '    🚀  ci add <target>    Add a CI/CD pipeline (github, gitlab)',
       '    🌍  add locale <c>     Add a locale to the project',
-      '    🗑️   delete locale      Remove a locale from the project',
+      '    🗑️   delete             Remove a feature module or locale cleanly',
       '         alias: del',
       '    🌐  localization       Bulk add or remove localization (alias: l10n)',
       '    📝  history add        Log AI/human work to docs/HISTORY.md',

@@ -4,7 +4,9 @@ import 'package:args/args.dart';
 import 'package:io/io.dart';
 
 import '../generators/project_generator.dart';
+import '../generators/state/state_project_files.dart';
 import '../ui/cli_ui.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/identifier_validator.dart';
 import '../utils/state_picker.dart';
@@ -15,7 +17,7 @@ class CreateCommand {
   final Console console;
 
   static ArgParser parser() {
-    return ArgParser()
+    final p = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption(
         'state',
@@ -61,9 +63,12 @@ class CreateCommand {
         help: 'Prompt for any missing values',
         defaultsTo: true,
       );
+    return CliOptions.addOutputFlags(p, dryRun: true);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final dryRun = CliOptions.readBool(cmd, 'dry-run');
     final ui = CliUi(console);
     if (cmd['help'] == true) {
       console.line(_usage());
@@ -71,10 +76,17 @@ class CreateCommand {
     }
 
     if (cmd.rest.isEmpty) {
-      ui.error('Missing project name.');
-      ui.info('Usage: arcle create <project_name>');
-      ui.info('Example: arcle create my_awesome_app');
-      console.line('');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': false,
+          'error': 'Missing project name.',
+        });
+      } else {
+        ui.error('Missing project name.');
+        ui.info('Usage: arcle create <project_name>');
+        ui.info('Example: arcle create my_awesome_app');
+        console.line('');
+      }
       return ExitCode.usage.code;
     }
 
@@ -83,7 +95,11 @@ class CreateCommand {
       projectName,
     );
     if (validationError != null) {
-      ui.error(validationError);
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': validationError});
+      } else {
+        ui.error(validationError);
+      }
       return ExitCode.usage.code;
     }
 
@@ -92,23 +108,63 @@ class CreateCommand {
       '${basePath.path}${Platform.pathSeparator}$projectName',
     );
     if (!IdentifierValidator.isWithinBase(basePath, targetDir)) {
-      ui.error('Target path escapes base directory: ${targetDir.path}');
+      final msg = 'Target path escapes base directory: ${targetDir.path}';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
       return ExitCode.usage.code;
     }
 
+    final interactive = (cmd['interactive'] as bool) && !jsonMode;
     final state = StatePicker(
       console,
-    ).resolve(cmd['state'] as String?, interactive: cmd['interactive'] as bool);
+    ).resolve(cmd['state'] as String?, interactive: interactive);
     if (state == null) {
-      ui.error('No state management selected.');
-      ui.info('Run with --state bloc|getx|riverpod to be explicit.');
+      const msg =
+          'No state management selected. Run with --state bloc|getx|riverpod.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error('No state management selected.');
+        ui.info('Run with --state bloc|getx|riverpod to be explicit.');
+      }
       return ExitCode.usage.code;
     }
 
-    final network = NetworkPicker(console).resolve(
-      cmd['network'] as String?,
-      interactive: cmd['interactive'] as bool,
-    );
+    final network = NetworkPicker(
+      console,
+    ).resolve(cmd['network'] as String?, interactive: interactive);
+
+    if (dryRun) {
+      final plannedFiles = buildProjectFiles(
+        state,
+        projectName: projectName,
+        network: network,
+      ).keys.toList()..sort();
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'create',
+          'dryRun': true,
+          'project': projectName,
+          'targetDir': targetDir.path,
+          'state': state.label,
+          'network': network.label,
+          'files': plannedFiles,
+        });
+      } else {
+        ui.section('📦 Create Project (Dry Run)');
+        ui.step('PROJECT ', projectName);
+        ui.step('STATE   ', state.label);
+        ui.step('NETWORK ', network.label);
+        for (final path in plannedFiles) {
+          ui.itemCreated('$path (dry-run)');
+        }
+      }
+      return ExitCode.success.code;
+    }
 
     ui.section('📦 Creating New Project');
     ui.step('PROJECT ', projectName);
@@ -145,6 +201,16 @@ class CreateCommand {
         }
       }
       await generator.formatProject(targetDir);
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'create',
+          'project': projectName,
+          'targetDir': targetDir.path,
+          'state': state.label,
+          'network': network.label,
+        });
+      }
       return ExitCode.success.code;
     }
 
@@ -168,6 +234,17 @@ class CreateCommand {
       ui.info('Build runner skipped (not required for ${state.label}).');
     }
     await generator.formatProject(targetDir);
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'create',
+        'project': projectName,
+        'targetDir': targetDir.path,
+        'state': state.label,
+        'network': network.label,
+      });
+      return ExitCode.success.code;
+    }
     ui.success('🎉 Project "$projectName" created successfully!');
     ui.info('✅ Android: Gradle configured (SDK 21-35, desugaring enabled)');
     ui.info(

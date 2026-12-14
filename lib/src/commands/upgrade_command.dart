@@ -10,6 +10,7 @@ import '../templates/core/dimensions_templates.dart';
 import '../templates/scripts/scripts_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
@@ -21,7 +22,7 @@ class UpgradeCommand {
   final Console console;
 
   static ArgParser parser() {
-    return ArgParser()
+    final p = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path)
       ..addOption(
@@ -42,9 +43,12 @@ class UpgradeCommand {
         negatable: false,
         help: 'Overwrite existing files',
       );
+    return CliOptions.addOutputFlags(p, dryRun: true);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final dryRun = CliOptions.readBool(cmd, 'dry-run');
     final ui = CliUi(console);
     if (cmd['help'] == true) {
       console.line(_usage());
@@ -67,17 +71,56 @@ class UpgradeCommand {
     } else {
       state = StatePicker(
         console,
-      ).resolve(null, interactive: cmd['interactive'] as bool);
+      ).resolve(null, interactive: (cmd['interactive'] as bool) && !jsonMode);
     }
 
     if (state == null) {
-      ui.error('State management selection required.');
+      const msg = 'State management selection required.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
       return ExitCode.usage.code;
     }
 
     final projectName =
         targetDir.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ??
         'my_app';
+
+    if (dryRun) {
+      const plannedTargets = [
+        'pubspec.yaml',
+        'analysis_options.yaml',
+        'lib/core/theme_manager/dimensions.dart',
+        '.ai/settings.yaml',
+        '.ai/project-context.md',
+        '.ai/architecture-rules.md',
+        '.ai/coding-rules.md',
+        '.ai/security-rules.md',
+        '.ai/permissions.yaml',
+        'scripts/setup.sh',
+        'scripts/setup.ps1',
+        'scripts/doctor.sh',
+        'scripts/doctor.ps1',
+      ];
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'upgrade',
+          'dryRun': true,
+          'version': arcleVersion,
+          'state': state.label,
+          'targets': plannedTargets,
+        });
+      } else {
+        ui.section('⬆️  Upgrading ARCLE Project to v$arcleVersion (Dry Run)');
+        for (final t in plannedTargets) {
+          ui.itemUpdated('$t (dry-run)');
+        }
+      }
+      return ExitCode.success.code;
+    }
 
     ui.section('⬆️  Upgrading ARCLE Project to v$arcleVersion');
     ui.step('PROJECT ', projectName);
@@ -99,7 +142,19 @@ class UpgradeCommand {
     // Step 5: Generate scripts/
     _generateScripts(ui, targetDir, force: force);
 
-    console.line('');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'upgrade',
+        'version': arcleVersion,
+        'project': projectName,
+        'state': state.label,
+        'path': targetDir.path,
+      });
+      return ExitCode.success.code;
+    }
+
+    ui.raw('');
     ui.success('✅ Upgrade to v$arcleVersion complete!');
     ui.info('Next steps:');
     ui.raw('  • Review .ai/settings.yaml and customize for your workflow');

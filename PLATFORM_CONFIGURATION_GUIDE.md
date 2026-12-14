@@ -93,16 +93,16 @@ arcle build apk --release --env prod
 ```
 
 ### iOS
-iOS builds should be done through Xcode or Flutter CLI:
+On macOS with Xcode installed, use `arcle build ipa` (or Flutter CLI directly):
 ```bash
 # Debug
 flutter run
 
-# Release (requires Xcode setup)
-flutter build ipa
+# Release IPA (macOS + Xcode required)
+arcle build ipa --release --env prod --export-options-plist ios/ExportOptions.plist
 ```
 
-**Note:** ARCLE supports Android APK and App Bundle generation via `arcle build apk` and `arcle build appbundle` without mutating `pubspec.yaml` or `env_factory.dart` unless `--persist-version` is passed. IPA builds require Xcode configuration (Team ID, provisioning profiles).
+**Note:** ARCLE supports Android APK (`arcle build apk`), Android App Bundle (`arcle build appbundle`), and macOS iOS IPA (`arcle build ipa`) without mutating `pubspec.yaml` or `env_factory.dart` unless `--persist-version` is passed. Android release builds automatically enable R8 code shrinking (`minifyEnabled` / `isMinifyEnabled`) and resource shrinking alongside `android:allowBackup="false"`.
 
 ## 📋 Pre-Release Checklist (iOS-Specific)
 

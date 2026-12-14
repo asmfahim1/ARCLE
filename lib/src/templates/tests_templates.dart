@@ -535,4 +535,277 @@ void main() {
 ''';
     }
   }
+
+  static String sessionManagerTest(StateManagement state) {
+    final prefSetup = state == StateManagement.bloc
+        ? '''
+    final prefs = await SharedPreferences.getInstance();
+    final prefManager = PrefManager(prefs);'''
+        : '''
+    final prefManager = PrefManager();''';
+    final asyncPrefix = state == StateManagement.bloc ? '' : 'await ';
+    return '''
+import 'dart:async';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/session_manager.dart';
+
+void main() {
+  test(
+    'SessionManager stores tokens securely and emits expiry on clearSession',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+$prefSetup
+      final sessionManager = SessionManager(prefManager);
+      addTearDown(sessionManager.dispose);
+
+      await sessionManager.saveSession(
+        accessToken: 'access-123',
+        refreshToken: 'refresh-456',
+        userId: 'u-1',
+      );
+
+      expect(await sessionManager.getToken(), 'access-123');
+      expect(await sessionManager.getRefreshToken(), 'refresh-456');
+      expect(${asyncPrefix}sessionManager.isAuthenticated, isTrue);
+
+      final expired = Completer<void>();
+      final sub = sessionManager.onSessionExpired.listen((_) {
+        if (!expired.isCompleted) expired.complete();
+      });
+      addTearDown(sub.cancel);
+
+      await sessionManager.clearSession(expired: true);
+      await expired.future;
+
+      expect(await sessionManager.getToken(), isNull);
+      expect(${asyncPrefix}sessionManager.isAuthenticated, isFalse);
+    },
+  );
+}
+''';
+  }
+
+  static String apiClientTest(StateManagement state, NetworkClient network) {
+    final prefSetup = state == StateManagement.bloc
+        ? '''
+    final prefs = await SharedPreferences.getInstance();
+    final prefManager = PrefManager(prefs);'''
+        : '''
+    final prefManager = PrefManager();''';
+    if (network.isHttp) {
+      return '''
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../lib/core/network/http_client.dart';
+import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/session_manager.dart';
+
+void main() {
+  test(
+    'ApiHttpClient refreshes expired token on 401 and retries once',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+$prefSetup
+      final sessionManager = SessionManager(prefManager);
+      addTearDown(sessionManager.dispose);
+      await sessionManager.saveSession(
+        accessToken: 'old_token',
+        refreshToken: 'refresh_token_1',
+      );
+
+      var protectedCalls = 0;
+      var refreshCalls = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/auth/refresh') {
+          refreshCalls++;
+          return http.Response(
+            jsonEncode({
+              'access_token': 'new_token',
+              'refresh_token': 'refresh_token_2',
+            }),
+            200,
+          );
+        }
+        protectedCalls++;
+        if (protectedCalls == 1) {
+          return http.Response('{"error":"unauthorized"}', 401);
+        }
+        expect(request.headers['authorization'], 'Bearer new_token');
+        return http.Response('{"ok":true}', 200);
+      });
+
+      final apiClient = ApiHttpClient(
+        sessionManager,
+        client,
+        null,
+        '/auth/refresh',
+        0,
+        Duration.zero,
+      );
+      final response = await apiClient.send(method: 'GET', path: '/items');
+
+      expect(response.isSuccess, isTrue);
+      expect(refreshCalls, 1);
+      expect(protectedCalls, 2);
+      expect(await sessionManager.getToken(), 'new_token');
+    },
+  );
+}
+''';
+    }
+
+    return '''
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../lib/core/network/dio_client.dart';
+import '../../../lib/core/services/pref_manager.dart';
+import '../../../lib/core/services/session_manager.dart';
+
+class _StubAdapter implements HttpClientAdapter {
+  _StubAdapter(this._handler);
+
+  final ResponseBody Function(RequestOptions options) _handler;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return _handler(options);
+  }
+}
+
+void main() {
+  test(
+    'DioClient refreshes expired token on 401 and retries once',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+$prefSetup
+      final sessionManager = SessionManager(prefManager);
+      addTearDown(sessionManager.dispose);
+      await sessionManager.saveSession(
+        accessToken: 'old_token',
+        refreshToken: 'refresh_token_1',
+      );
+
+      var protectedCalls = 0;
+      var refreshCalls = 0;
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test'));
+      dio.httpClientAdapter = _StubAdapter((options) {
+        if (options.path == '/auth/refresh') {
+          refreshCalls++;
+          return ResponseBody.fromString(
+            jsonEncode({
+              'access_token': 'new_token',
+              'refresh_token': 'refresh_token_2',
+            }),
+            200,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
+          );
+        }
+        protectedCalls++;
+        if (protectedCalls == 1) {
+          return ResponseBody.fromString('{"error":"unauthorized"}', 401);
+        }
+        expect(options.headers['Authorization'], 'Bearer new_token');
+        return ResponseBody.fromString(
+          '{"ok":true}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+
+      final dioClient = DioClient(
+        sessionManager,
+        null,
+        '/auth/refresh',
+        0,
+        Duration.zero,
+        null,
+        const [],
+        dio,
+      );
+      final response = await dioClient.instance.get<dynamic>('/items');
+
+      expect(response.statusCode, 200);
+      expect(refreshCalls, 1);
+      expect(protectedCalls, 2);
+      expect(await sessionManager.getToken(), 'new_token');
+    },
+  );
+
+  test(
+    'DioClient clears session and emits expiry when refresh fails',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+$prefSetup
+      final sessionManager = SessionManager(prefManager);
+      addTearDown(sessionManager.dispose);
+      await sessionManager.saveSession(
+        accessToken: 'old_token',
+        refreshToken: 'refresh_token_1',
+      );
+
+      final expired = Completer<void>();
+      final sub = sessionManager.onSessionExpired.listen((_) {
+        if (!expired.isCompleted) expired.complete();
+      });
+      addTearDown(sub.cancel);
+
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test'));
+      dio.httpClientAdapter = _StubAdapter((options) {
+        return ResponseBody.fromString('{"error":"unauthorized"}', 401);
+      });
+
+      final dioClient = DioClient(
+        sessionManager,
+        null,
+        '/auth/refresh',
+        0,
+        Duration.zero,
+        null,
+        const [],
+        dio,
+      );
+      await expectLater(
+        dioClient.instance.get<dynamic>('/items'),
+        throwsA(isA<DioException>()),
+      );
+      await expired.future;
+      expect(await sessionManager.getToken(), isNull);
+    },
+  );
+}
+''';
+  }
 }

@@ -268,6 +268,8 @@ class PrefKeys {
   }
 
   static String _blocSessionManager() => '''
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:injectable/injectable.dart';
 
@@ -287,9 +289,14 @@ class SessionManager {
 
   final PrefManager _prefManager;
   final FlutterSecureStorage _secureStorage;
+  final StreamController<void> _sessionExpiredController =
+      StreamController<void>.broadcast();
 
   String? _cachedAccessToken;
   String? _cachedRefreshToken;
+
+  /// Emits whenever an authenticated session expires or fails token refresh.
+  Stream<void> get onSessionExpired => _sessionExpiredController.stream;
 
   // Token getters (populated after getToken / saveSession / updateTokens)
   String? get accessToken => _cachedAccessToken;
@@ -378,12 +385,25 @@ class SessionManager {
   }
 
   /// Clear entire session (full logout)
-  Future<void> clearSession() async {
+  Future<void> clearSession({bool expired = false}) async {
     await clearToken();
     _prefManager.saveString(PrefKeys.userId, null);
     _prefManager.saveString(PrefKeys.userEmail, null);
     _prefManager.saveString(PrefKeys.userName, null);
+    if (expired) {
+      notifySessionExpired();
+    }
   }
+
+  /// Notifies session listeners that the current session has expired.
+  void notifySessionExpired() {
+    if (!_sessionExpiredController.isClosed) {
+      _sessionExpiredController.add(null);
+    }
+  }
+
+  /// Releases internal stream resources.
+  Future<void> dispose() => _sessionExpiredController.close();
 
   /// Full logout preserving non-auth preferences
   Future<void> logout() async {
@@ -404,6 +424,8 @@ class SessionManager {
 ''';
 
   static String _simpleSessionManager() => '''
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'pref_manager.dart';
@@ -421,12 +443,17 @@ class SessionManager {
 
   final PrefManager _prefManager;
   final FlutterSecureStorage _secureStorage;
+  final StreamController<void> _sessionExpiredController =
+      StreamController<void>.broadcast();
 
   // Token getters
   Future<String?> get accessToken =>
       _secureStorage.read(key: PrefKeys.accessToken);
   Future<String?> get refreshToken =>
       _secureStorage.read(key: PrefKeys.refreshToken);
+
+  /// Emits whenever an authenticated session expires or fails token refresh.
+  Stream<void> get onSessionExpired => _sessionExpiredController.stream;
 
   // Auth state
   Future<bool> get isAuthenticated async {
@@ -502,12 +529,25 @@ class SessionManager {
   }
 
   /// Clear entire session (full logout)
-  Future<void> clearSession() async {
+  Future<void> clearSession({bool expired = false}) async {
     await clearToken();
     await _prefManager.saveString(PrefKeys.userId, null);
     await _prefManager.saveString(PrefKeys.userEmail, null);
     await _prefManager.saveString(PrefKeys.userName, null);
+    if (expired) {
+      notifySessionExpired();
+    }
   }
+
+  /// Notifies session listeners that the current session has expired.
+  void notifySessionExpired() {
+    if (!_sessionExpiredController.isClosed) {
+      _sessionExpiredController.add(null);
+    }
+  }
+
+  /// Releases internal stream resources.
+  Future<void> dispose() => _sessionExpiredController.close();
 
   /// Full logout preserving non-auth preferences
   Future<void> logout() async {

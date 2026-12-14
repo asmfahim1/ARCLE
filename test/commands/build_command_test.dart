@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:arcle/src/commands/build_command.dart';
@@ -8,10 +9,12 @@ import 'package:test/test.dart';
 
 class _BufferConsole extends Console {
   _BufferConsole() : super(enableColor: false, hasTerminal: false);
+  final lines = <String>[];
+  final errors = <String>[];
   @override
-  void line(String message) {}
+  void line(String message) => lines.add(message);
   @override
-  void error(String message) {}
+  void error(String message) => errors.add(message);
 }
 
 class _FakeProcessRunner implements ProcessRunner {
@@ -133,5 +136,68 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     });
+
+    test('ipa target returns unavailable error when not on macOS', () async {
+      final console = _BufferConsole();
+      final cmd = BuildCommand.parser().parse([
+        'ipa',
+        '--release',
+        '--no-interactive',
+        '--json',
+      ]);
+      final code = await BuildCommand(
+        console,
+        processRunner: _FakeProcessRunner(),
+        isMacOSOverride: false,
+      ).run(cmd);
+      expect(code, ExitCode.unavailable.code);
+      final json = jsonDecode(console.lines.single) as Map<String, dynamic>;
+      expect(json['ok'], isFalse);
+      expect(json['error'], contains('macOS'));
+    });
+
+    test(
+      'ipa target runs flutter build ipa on macOS with JSON output',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_ipa_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}.env',
+          ).writeAsStringSync('FLAVOR=prod\n');
+          final console = _BufferConsole();
+          final runner = _FakeProcessRunner();
+          final cmd = BuildCommand.parser().parse([
+            'ipa',
+            '--release',
+            '--env',
+            'prod',
+            '--export-options-plist',
+            'ios/ExportOptions.plist',
+            '--path',
+            tempDir.path,
+            '--no-interactive',
+            '--json',
+          ]);
+          final code = await BuildCommand(
+            console,
+            processRunner: runner,
+            isMacOSOverride: true,
+          ).run(cmd);
+          expect(code, ExitCode.success.code);
+          final args = runner.recorded.single;
+          expect(args, contains('ipa'));
+          expect(args, contains('--release'));
+          expect(
+            args,
+            contains('--export-options-plist=ios/ExportOptions.plist'),
+          );
+          final json = jsonDecode(console.lines.single) as Map<String, dynamic>;
+          expect(json['ok'], isTrue);
+          expect(json['target'], 'ipa');
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }

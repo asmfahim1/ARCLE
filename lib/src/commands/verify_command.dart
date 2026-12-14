@@ -8,6 +8,7 @@ import 'package:io/io.dart';
 import '../state_management.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/process_runner.dart';
 import '../utils/report_writer.dart';
@@ -21,7 +22,7 @@ class VerifyCommand {
   final ProcessRunner _processRunner;
 
   static ArgParser parser() {
-    return ArgParser()
+    final p = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption(
         'state',
@@ -50,8 +51,13 @@ class VerifyCommand {
       )
       ..addFlag(
         'check-16kb',
-        help: 'Build a release APK and run static 16 KB page-size checks',
+        help: 'Inspect release APK/AAB for static 16 KB page-size alignment',
         negatable: false,
+      )
+      ..addOption(
+        'artifact',
+        help:
+            'Existing .apk or .aab artifact path to inspect during --check-16kb',
       )
       ..addFlag(
         'check-features',
@@ -82,9 +88,11 @@ class VerifyCommand {
         help: 'Prompt for any missing values',
         defaultsTo: true,
       );
+    return CliOptions.addOutputFlags(p);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true) {
       console.line(_usage());
@@ -94,7 +102,7 @@ class VerifyCommand {
     final targetDir = Directory(cmd['path'] as String);
     final config = ArcleConfig.readFrom(targetDir);
     final stateInput = cmd['state'] as String?;
-    final interactive = cmd['interactive'] as bool;
+    final interactive = (cmd['interactive'] as bool) && !jsonMode;
 
     StateManagement? state;
     if (stateInput != null && stateInput.trim().isNotEmpty) {
@@ -159,7 +167,12 @@ class VerifyCommand {
     final fullCheck = cmd['full'] == true;
 
     if (cmd['check-16kb'] == true || fullCheck) {
-      final passed = await _run16KbCheck(ui, targetDir);
+      final artifactPath = (cmd['artifact'] as String?)?.trim();
+      final passed = await _run16KbCheck(
+        ui,
+        targetDir,
+        artifactPath: artifactPath,
+      );
       failed = !passed || failed;
       report.add('16 KB check: ${passed ? 'passed' : 'failed'}');
     }
@@ -188,39 +201,65 @@ class VerifyCommand {
       ...report,
       'Summary: ${failed ? 'failed' : 'passed'}',
     ]);
-    ui.success('Report saved to ${ReportWriter.filenameFor('verify')}');
-
-    if (failed) {
-      ui.error('Verification failed.');
-      return ExitCode.software.code;
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': !failed,
+        'command': 'verify',
+        'path': targetDir.path,
+        'state': state?.label,
+        'checks': report,
+        'reportFile': 'docs/${ReportWriter.filenameFor('verify')}',
+      });
+    } else {
+      ui.success('Report saved to ${ReportWriter.filenameFor('verify')}');
+      if (failed) {
+        ui.error('Verification failed.');
+      } else {
+        ui.success('Verification passed.');
+      }
     }
 
-    ui.success('Verification passed.');
-    return ExitCode.success.code;
+    return failed ? ExitCode.software.code : ExitCode.success.code;
   }
 
-  Future<bool> _run16KbCheck(CliUi ui, Directory targetDir) async {
-    ui.step('16KB    ', 'flutter build apk --release');
-    final buildResult = await _runProcess('flutter', const [
-      'build',
-      'apk',
-      '--release',
-    ], targetDir);
-    if (buildResult.exitCode != 0) {
-      _printFailureOutput(ui, buildResult);
-      ui.error('16 KB check failed because release APK build failed.');
-      return false;
+  Future<bool> _run16KbCheck(
+    CliUi ui,
+    Directory targetDir, {
+    String? artifactPath,
+  }) async {
+    File? artifact;
+    if (artifactPath != null && artifactPath.isNotEmpty) {
+      artifact = File(
+        File(artifactPath).isAbsolute
+            ? artifactPath
+            : _join(targetDir.path, artifactPath),
+      );
+      if (!artifact.existsSync()) {
+        ui.error('16 KB check failed: artifact not found at ${artifact.path}.');
+        return false;
+      }
+    } else {
+      ui.step('16KB    ', 'flutter build apk --release');
+      final buildResult = await _runProcess('flutter', const [
+        'build',
+        'apk',
+        '--release',
+      ], targetDir);
+      if (buildResult.exitCode != 0) {
+        _printFailureOutput(ui, buildResult);
+        ui.error('16 KB check failed because release APK build failed.');
+        return false;
+      }
+      artifact = _findReleaseArtifact(targetDir);
+      if (artifact == null) {
+        ui.error('16 KB check failed: release APK/AAB was not found.');
+        return false;
+      }
     }
 
-    final apkFile = _findReleaseApk(targetDir);
-    if (apkFile == null) {
-      ui.error('16 KB check failed: release APK was not found.');
-      return false;
-    }
+    ui.step('16KBART ', artifact.path);
 
-    ui.step('16KBAPK ', apkFile.path);
-
-    final report = _analyzeApk16Kb(apkFile);
+    final report = _analyzeArtifact16Kb(artifact);
     for (final line in report.details) {
       ui.raw(line);
     }
@@ -285,10 +324,11 @@ class VerifyCommand {
     }
   }
 
-  File? _findReleaseApk(Directory targetDir) {
+  File? _findReleaseArtifact(Directory targetDir) {
     final candidates = [
       _join(targetDir.path, 'build/app/outputs/flutter-apk/app-release.apk'),
       _join(targetDir.path, 'build/app/outputs/apk/release/app-release.apk'),
+      _join(targetDir.path, 'build/app/outputs/bundle/release/app-release.aab'),
     ];
     for (final path in candidates) {
       final file = File(path);
@@ -346,49 +386,58 @@ class VerifyCommand {
     return normalizedFull;
   }
 
-  _SixteenKbReport _analyzeApk16Kb(File apkFile) {
+  _SixteenKbReport _analyzeArtifact16Kb(File artifactFile) {
+    RandomAccessFile? raf;
     try {
-      final bytes = apkFile.readAsBytesSync();
-      final entries = _readZipEntries(bytes);
+      final isAab = artifactFile.path.toLowerCase().endsWith('.aab');
+      raf = artifactFile.openSync(mode: FileMode.read);
+      final fileLength = raf.lengthSync();
+      final entries = _readZipEntries(raf, fileLength);
+      final soPattern = RegExp(r'^([^/]+/)?lib/.*\.so$');
       final nativeEntries =
           entries
               .where(
-                (entry) =>
-                    entry.fileName.startsWith('lib/') &&
-                    entry.fileName.endsWith('.so'),
+                (entry) => isAab
+                    ? soPattern.hasMatch(entry.fileName)
+                    : (entry.fileName.startsWith('lib/') &&
+                          entry.fileName.endsWith('.so')),
               )
               .toList()
             ..sort((a, b) => a.fileName.compareTo(b.fileName));
 
       if (nativeEntries.isEmpty) {
-        return _SixteenKbReport(_SixteenKbStatus.unknown, const [
-          'No native .so libraries were found in the release APK.',
+        return _SixteenKbReport(_SixteenKbStatus.unknown, [
+          'No native .so libraries were found in the ${isAab ? 'AAB' : 'APK'}.',
         ]);
       }
 
       final details = <String>[
-        'Static 16 KB checks inspect APK entry alignment and ELF PT_LOAD alignment.',
+        isAab
+            ? 'Static 16 KB AAB checks inspect ELF PT_LOAD segment alignment (APK ZIP alignment is applied by Play/bundletool).'
+            : 'Static 16 KB APK checks inspect APK entry alignment and ELF PT_LOAD alignment.',
       ];
       var hasFailure = false;
       var hasUnknown = false;
 
       for (final entry in nativeEntries) {
         final issues = <String>[];
-        if (entry.dataOffset % 16384 != 0) {
-          issues.add(
-            'APK entry data offset ${entry.dataOffset} is not 16 KB aligned',
-          );
-        }
+        if (!isAab) {
+          if (entry.dataOffset % 16384 != 0) {
+            issues.add(
+              'APK entry data offset ${entry.dataOffset} is not 16 KB aligned',
+            );
+          }
 
-        if (entry.compressionMethod != 0) {
-          issues.add(
-            'APK entry uses ZIP compression method ${entry.compressionMethod}; expected stored/uncompressed for mmap-friendly loading',
-          );
+          if (entry.compressionMethod != 0) {
+            issues.add(
+              'APK entry uses ZIP compression method ${entry.compressionMethod}; expected stored/uncompressed for mmap-friendly loading',
+            );
+          }
         }
 
         List<int> libraryBytes;
         try {
-          libraryBytes = _extractZipEntry(bytes, entry);
+          libraryBytes = _extractZipEntry(raf, entry);
         } catch (error) {
           hasUnknown = true;
           details.add(
@@ -422,48 +471,128 @@ class VerifyCommand {
       return _SixteenKbReport(_SixteenKbStatus.pass, details);
     } catch (error) {
       return _SixteenKbReport(_SixteenKbStatus.unknown, [
-        'Could not inspect APK for 16 KB compatibility: $error',
+        'Could not inspect artifact for 16 KB compatibility: $error',
       ]);
+    } finally {
+      raf?.closeSync();
     }
   }
 
-  List<_ZipEntry> _readZipEntries(List<int> bytes) {
-    final byteList = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
-    final data = ByteData.sublistView(byteList);
-    final eocdOffset = _findEndOfCentralDirectory(bytes);
-    if (eocdOffset < 0) {
+  List<_ZipEntry> _readZipEntries(RandomAccessFile raf, int fileLength) {
+    final tailStart = fileLength > (0x10000 + 22)
+        ? fileLength - (0x10000 + 22)
+        : 0;
+    raf.setPositionSync(tailStart);
+    final tailBytes = raf.readSync(fileLength - tailStart);
+    final eocdRel = _findEndOfCentralDirectory(tailBytes);
+    if (eocdRel < 0) {
       throw const FormatException('ZIP end of central directory not found');
     }
 
-    final totalEntries = data.getUint16(eocdOffset + 10, Endian.little);
-    final centralDirectoryOffset = data.getUint32(
-      eocdOffset + 16,
+    final tailData = ByteData.sublistView(tailBytes);
+    var totalEntries = tailData.getUint16(eocdRel + 10, Endian.little);
+    var centralDirectoryOffset = tailData.getUint32(
+      eocdRel + 16,
       Endian.little,
     );
+    var centralDirectorySize = tailData.getUint32(eocdRel + 12, Endian.little);
+
+    // Handle ZIP64 archives when 16/32-bit fields contain sentinel values or a
+    // ZIP64 End of Central Directory Locator precedes EOCD.
+    if (totalEntries == 0xFFFF ||
+        centralDirectoryOffset == 0xFFFFFFFF ||
+        centralDirectorySize == 0xFFFFFFFF) {
+      final locatorPos = (tailStart + eocdRel) - 20;
+      if (locatorPos >= 0) {
+        raf.setPositionSync(locatorPos);
+        final locBytes = raf.readSync(20);
+        final locData = ByteData.sublistView(locBytes);
+        if (locBytes.length == 20 &&
+            locData.getUint32(0, Endian.little) == 0x07064b50) {
+          final eocd64Offset = locData.getUint64(8, Endian.little);
+          raf.setPositionSync(eocd64Offset);
+          final eocd64Bytes = raf.readSync(56);
+          final eocd64Data = ByteData.sublistView(eocd64Bytes);
+          if (eocd64Bytes.length == 56 &&
+              eocd64Data.getUint32(0, Endian.little) == 0x06064b50) {
+            totalEntries = eocd64Data.getUint64(32, Endian.little);
+            centralDirectorySize = eocd64Data.getUint64(40, Endian.little);
+            centralDirectoryOffset = eocd64Data.getUint64(48, Endian.little);
+          }
+        }
+      }
+    }
+
+    if (centralDirectoryOffset + centralDirectorySize > fileLength) {
+      throw const FormatException('ZIP central directory exceeds file bounds');
+    }
+    raf.setPositionSync(centralDirectoryOffset);
+    final cdBytes = raf.readSync(centralDirectorySize);
+    final data = ByteData.sublistView(cdBytes);
 
     final entries = <_ZipEntry>[];
-    var offset = centralDirectoryOffset;
+    var offset = 0;
     for (var i = 0; i < totalEntries; i++) {
+      if (offset + 46 > cdBytes.length) {
+        throw const FormatException('Truncated ZIP central directory entry');
+      }
       final signature = data.getUint32(offset, Endian.little);
       if (signature != 0x02014b50) {
         throw FormatException(
-          'Invalid ZIP central directory signature at offset $offset',
+          'Invalid ZIP central directory signature at CD offset $offset',
         );
       }
 
       final compressionMethod = data.getUint16(offset + 10, Endian.little);
-      final compressedSize = data.getUint32(offset + 20, Endian.little);
-      final uncompressedSize = data.getUint32(offset + 24, Endian.little);
+      var compressedSize = data.getUint32(offset + 20, Endian.little);
+      var uncompressedSize = data.getUint32(offset + 24, Endian.little);
       final fileNameLength = data.getUint16(offset + 28, Endian.little);
       final extraFieldLength = data.getUint16(offset + 30, Endian.little);
       final fileCommentLength = data.getUint16(offset + 32, Endian.little);
-      final localHeaderOffset = data.getUint32(offset + 42, Endian.little);
-      final fileNameBytes = bytes.sublist(
-        offset + 46,
-        offset + 46 + fileNameLength,
+      var localHeaderOffset = data.getUint32(offset + 42, Endian.little);
+
+      final nameStart = offset + 46;
+      final extraStart = nameStart + fileNameLength;
+      if (extraStart + extraFieldLength + fileCommentLength > cdBytes.length) {
+        throw const FormatException(
+          'ZIP central directory entry out of bounds',
+        );
+      }
+      final fileName = utf8.decode(
+        cdBytes.sublist(nameStart, extraStart),
+        allowMalformed: true,
       );
-      final fileName = String.fromCharCodes(fileNameBytes);
-      final dataOffset = _zipEntryDataOffset(data, localHeaderOffset);
+
+      // Parse ZIP64 Extended Information Extra Field (header ID 0x0001) when
+      // any size/offset field uses 0xFFFFFFFF.
+      if (uncompressedSize == 0xFFFFFFFF ||
+          compressedSize == 0xFFFFFFFF ||
+          localHeaderOffset == 0xFFFFFFFF) {
+        var extraOffset = extraStart;
+        final extraEnd = extraStart + extraFieldLength;
+        while (extraOffset + 4 <= extraEnd) {
+          final headerId = data.getUint16(extraOffset, Endian.little);
+          final chunkSize = data.getUint16(extraOffset + 2, Endian.little);
+          if (headerId == 0x0001 && extraOffset + 4 + chunkSize <= extraEnd) {
+            var pos = extraOffset + 4;
+            if (uncompressedSize == 0xFFFFFFFF && pos + 8 <= extraEnd) {
+              uncompressedSize = data.getUint64(pos, Endian.little);
+              pos += 8;
+            }
+            if (compressedSize == 0xFFFFFFFF && pos + 8 <= extraEnd) {
+              compressedSize = data.getUint64(pos, Endian.little);
+              pos += 8;
+            }
+            if (localHeaderOffset == 0xFFFFFFFF && pos + 8 <= extraEnd) {
+              localHeaderOffset = data.getUint64(pos, Endian.little);
+            }
+            break;
+          }
+          extraOffset += 4 + chunkSize;
+        }
+      }
+
+      final dataOffset = _zipEntryDataOffset(raf, localHeaderOffset);
 
       entries.add(
         _ZipEntry(
@@ -484,10 +613,7 @@ class VerifyCommand {
 
   int _findEndOfCentralDirectory(List<int> bytes) {
     final minOffset = bytes.length >= 22 ? bytes.length - 22 : 0;
-    final lowerBound = bytes.length > 0x10000 + 22
-        ? bytes.length - 0x10000 - 22
-        : 0;
-    for (var offset = minOffset; offset >= lowerBound; offset--) {
+    for (var offset = minOffset; offset >= 0; offset--) {
       if (bytes[offset] == 0x50 &&
           bytes[offset + 1] == 0x4b &&
           bytes[offset + 2] == 0x05 &&
@@ -498,29 +624,30 @@ class VerifyCommand {
     return -1;
   }
 
-  int _zipEntryDataOffset(ByteData data, int localHeaderOffset) {
-    final signature = data.getUint32(localHeaderOffset, Endian.little);
+  int _zipEntryDataOffset(RandomAccessFile raf, int localHeaderOffset) {
+    raf.setPositionSync(localHeaderOffset);
+    final header = raf.readSync(30);
+    if (header.length < 30) {
+      throw const FormatException('Truncated ZIP local file header');
+    }
+    final data = ByteData.sublistView(header);
+    final signature = data.getUint32(0, Endian.little);
     if (signature != 0x04034b50) {
       throw FormatException(
         'Invalid ZIP local header signature at offset $localHeaderOffset',
       );
     }
-    final fileNameLength = data.getUint16(
-      localHeaderOffset + 26,
-      Endian.little,
-    );
-    final extraFieldLength = data.getUint16(
-      localHeaderOffset + 28,
-      Endian.little,
-    );
+    final fileNameLength = data.getUint16(26, Endian.little);
+    final extraFieldLength = data.getUint16(28, Endian.little);
     return localHeaderOffset + 30 + fileNameLength + extraFieldLength;
   }
 
-  List<int> _extractZipEntry(List<int> archiveBytes, _ZipEntry entry) {
-    final compressedBytes = archiveBytes.sublist(
-      entry.dataOffset,
-      entry.dataOffset + entry.compressedSize,
-    );
+  List<int> _extractZipEntry(RandomAccessFile raf, _ZipEntry entry) {
+    raf.setPositionSync(entry.dataOffset);
+    final compressedBytes = raf.readSync(entry.compressedSize);
+    if (compressedBytes.length != entry.compressedSize) {
+      throw FormatException('Truncated ZIP data for ${entry.fileName}');
+    }
 
     switch (entry.compressionMethod) {
       case 0:

@@ -6,7 +6,10 @@ class CliUi {
 
   final Console console;
 
+  bool get _quiet => console.suppressDecorations;
+
   void showWelcome() {
+    if (_quiet) return;
     _banner(
       title: '   🚀 ARCLE Version : $arcleVersion',
       subtitle: 'Build scalable, production-ready apps with ease.',
@@ -16,6 +19,7 @@ class CliUi {
   }
 
   void showFirstRunGreeting() {
+    if (_quiet) return;
     _banner(
       title: '   🚀 ARCLE Version : $arcleVersion',
       subtitle: 'Your companion for clean, scalable Flutter apps.',
@@ -43,27 +47,33 @@ class CliUi {
   }
 
   void section(String title) {
+    if (_quiet) return;
     console.line('');
     console.line(console.bold('━━━ $title ━━━'));
   }
 
   void step(String label, String message) {
+    if (_quiet) return;
     console.line('  ${_tag(label, ConsoleColor.cyan)} $message');
   }
 
   void info(String message) {
+    if (_quiet) return;
     console.line('  ${console.color('ℹ', ConsoleColor.magenta)}  $message');
   }
 
   void success(String message) {
+    if (_quiet) return;
     console.line('  ${console.color('✓', ConsoleColor.green)}  $message');
   }
 
   void warn(String message) {
+    if (_quiet) return;
     console.line('  ${console.color('⚠', ConsoleColor.yellow)}  $message');
   }
 
   void error(String message) {
+    if (console.jsonOutput) return;
     console.error('  ${console.color('✗', ConsoleColor.red)}  $message');
   }
 
@@ -73,6 +83,7 @@ class CliUi {
     String message = '',
     int width = 24,
   }) {
+    if (_quiet) return;
     final clamped = percent.clamp(0, 100);
     final filled = ((clamped / 100) * width).round();
     final bar =
@@ -88,24 +99,29 @@ class CliUi {
   }
 
   void raw(String message) {
+    if (_quiet) return;
     console.line(message);
   }
 
   void itemCreated(String path) {
+    if (_quiet) return;
     console.line('    ${console.color('+', ConsoleColor.green)} $path');
   }
 
   void itemUpdated(String path) {
+    if (_quiet) return;
     console.line('    ${console.color('~', ConsoleColor.cyan)} $path');
   }
 
   void itemSkipped(String path) {
+    if (_quiet) return;
     console.line(
       '    ${console.color('○', ConsoleColor.yellow)} $path ${console.color('(exists)', ConsoleColor.yellow)}',
     );
   }
 
   void nextSteps(List<String> steps, {String? projectPath}) {
+    if (_quiet) return;
     console.line('');
     console.line(console.bold('🎯 What\'s Next?'));
     console.line('');

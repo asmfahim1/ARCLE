@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:io/io.dart';
 
 import '../ui/cli_ui.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/dart_import_normalizer.dart';
 import '../utils/pubspec_editor.dart';
@@ -26,6 +27,7 @@ class OrganizeCommand {
         help: 'Show files that would change without writing them',
         negatable: false,
       );
+    CliOptions.addOutputFlags(imports, dryRun: true);
 
     return ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
@@ -45,21 +47,34 @@ class OrganizeCommand {
     }
 
     final imports = cmd.command!;
+    final jsonMode = CliOptions.configureOutput(console, imports);
+    final dryRun = CliOptions.readBool(imports, 'dry-run');
+    final checkOnly = imports['check'] == true || dryRun;
+
     final project = Directory(imports['path'] as String);
     if (!project.existsSync()) {
-      ui.error('Directory not found: ${project.path}');
+      final msg = 'Directory not found: ${project.path}';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
       return ExitCode.usage.code;
     }
 
     final packageName = _packageName(project);
     if (packageName == null) {
-      ui.error('pubspec.yaml with a valid package name was not found.');
+      const msg = 'pubspec.yaml with a valid package name was not found.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error(msg);
+      }
       return ExitCode.usage.code;
     }
 
-    final checkOnly = imports['check'] == true;
     final files = _dartFiles(project);
-    var changed = 0;
+    final changedFiles = <String>[];
     ui.section(checkOnly ? 'Checking Imports' : 'Organizing Imports');
     ui.step('PROJECT ', project.path);
     ui.step('PACKAGE ', packageName);
@@ -74,7 +89,7 @@ class OrganizeCommand {
         projectDir: project,
       );
       if (updated == original) continue;
-      changed++;
+      changedFiles.add(relative);
       if (checkOnly) {
         ui.warn('Would update $relative');
       } else {
@@ -83,15 +98,25 @@ class OrganizeCommand {
       }
     }
 
-    if (changed == 0) {
+    final changed = changedFiles.length;
+    final needsChangesOnCheck = checkOnly && changed > 0;
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': !needsChangesOnCheck,
+        'command': 'organize imports',
+        'check': imports['check'] == true,
+        'dryRun': dryRun,
+        'changedCount': changed,
+        'files': changedFiles,
+      });
+    } else if (changed == 0) {
       ui.success('Imports are already organized.');
     } else if (checkOnly) {
       ui.info('$changed file(s) need import organization.');
-      return ExitCode.software.code;
     } else {
       ui.success('Organized imports in $changed file(s).');
     }
-    return ExitCode.success.code;
+    return needsChangesOnCheck ? ExitCode.software.code : ExitCode.success.code;
   }
 
   List<File> _dartFiles(Directory project) {

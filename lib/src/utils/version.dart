@@ -1,2 +1,2 @@
 /// Current ARCLE CLI version. Keep in sync with `pubspec.yaml`.
-const String arcleVersion = '3.1.1';
+const String arcleVersion = '3.2.0';

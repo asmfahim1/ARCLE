@@ -5,8 +5,10 @@ import 'package:io/io.dart';
 
 import '../generators/feature_generator.dart';
 import '../state_management.dart';
+import '../templates/feature_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/command_suggester.dart';
 import '../utils/console.dart';
 import '../utils/identifier_validator.dart';
@@ -19,7 +21,7 @@ class FeatureCommand {
   final Console console;
 
   static ArgParser _configureCreateOptions(ArgParser p) {
-    return p
+    p
       ..addOption(
         'state',
         abbr: 's',
@@ -44,6 +46,7 @@ class FeatureCommand {
         help: 'Prompt for any missing values',
         defaultsTo: true,
       );
+    return CliOptions.addOutputFlags(p, dryRun: true);
   }
 
   static ArgParser parser() {
@@ -88,15 +91,24 @@ class FeatureCommand {
   }
 
   Future<int> _runCreate(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final dryRun = CliOptions.readBool(cmd, 'dry-run');
     final ui = CliUi(console);
     var featureName = cmd.rest.isNotEmpty ? cmd.rest.first : null;
     if (featureName == null || featureName.trim().isEmpty) {
-      if (_readBoolOption(cmd, 'interactive', true)) {
+      if (_readBoolOption(cmd, 'interactive', true) && !jsonMode) {
         featureName = console.prompt('Feature name: ');
       }
       if (featureName == null || featureName.trim().isEmpty) {
-        ui.error('Missing feature name.');
-        console.line(_usage());
+        if (jsonMode) {
+          CliOptions.printJson(console, {
+            'ok': false,
+            'error': 'Missing feature name.',
+          });
+        } else {
+          ui.error('Missing feature name.');
+          console.line(_usage());
+        }
         return ExitCode.usage.code;
       }
     }
@@ -108,7 +120,11 @@ class FeatureCommand {
       normalizedSnake,
     );
     if (nameError != null) {
-      ui.error(nameError);
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': nameError});
+      } else {
+        ui.error(nameError);
+      }
       return ExitCode.usage.code;
     }
 
@@ -118,7 +134,7 @@ class FeatureCommand {
     final config = ArcleConfig.readFrom(targetDir);
 
     final stateInput = _readStringOption(cmd, 'state');
-    final interactive = _readBoolOption(cmd, 'interactive', true);
+    final interactive = _readBoolOption(cmd, 'interactive', true) && !jsonMode;
 
     StateManagement? state;
     if (stateInput != null && stateInput.trim().isNotEmpty) {
@@ -133,9 +149,42 @@ class FeatureCommand {
     }
 
     if (state == null) {
-      ui.error('No state management selected.');
-      ui.info('Run with --state bloc|getx|riverpod to be explicit.');
+      const msg =
+          'No state management selected. Run with --state bloc|getx|riverpod.';
+      if (jsonMode) {
+        CliOptions.printJson(console, {'ok': false, 'error': msg});
+      } else {
+        ui.error('No state management selected.');
+        ui.info('Run with --state bloc|getx|riverpod to be explicit.');
+      }
       return ExitCode.usage.code;
+    }
+
+    final network = config?.network ?? NetworkClient.dio;
+    if (dryRun) {
+      final plannedFiles = FeatureTemplates.files(
+        state,
+        normalizedSnake,
+        network: network,
+      ).keys.toList()..sort();
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'feature',
+          'dryRun': true,
+          'feature': normalizedSnake,
+          'state': state.label,
+          'files': plannedFiles,
+        });
+      } else {
+        ui.section('✨ Creating Feature Module (Dry Run)');
+        ui.step('FEATURE ', normalizedSnake);
+        ui.step('STATE   ', state.label);
+        for (final path in plannedFiles) {
+          ui.itemCreated('$path (dry-run)');
+        }
+      }
+      return ExitCode.success.code;
     }
 
     final generator = FeatureGenerator(
@@ -148,6 +197,20 @@ class FeatureCommand {
     ui.step('STATE   ', '${state.label} ${_stateIcon(state)}');
     generator.createFeature(targetDir, trimmedName);
     await generator.formatProject(targetDir);
+    if (jsonMode) {
+      final generatedFiles = FeatureTemplates.files(
+        state,
+        normalizedSnake,
+        network: network,
+      ).keys.toList()..sort();
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'feature',
+        'feature': normalizedSnake,
+        'state': state.label,
+        'files': generatedFiles,
+      });
+    }
     return ExitCode.success.code;
   }
 
