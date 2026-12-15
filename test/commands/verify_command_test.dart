@@ -330,6 +330,101 @@ android {
         }
       },
     );
+
+    test(
+      '--check-features requires *_local_source.dart and 32-bit ELF32 notes do not fail 16 KB check',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_vlocal_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}arcle.yaml',
+          ).writeAsStringSync('state: riverpod\n');
+          final featureDir = Directory(
+            '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}features${Platform.pathSeparator}orders',
+          );
+          for (final rel in const [
+            'data/model/orders_model.dart',
+            'data/source/orders_remote_source.dart',
+            'data/repository/orders_repository_impl.dart',
+            'domain/entity/orders_entity.dart',
+            'domain/repository/orders_repository.dart',
+            'domain/usecase/orders_usecase.dart',
+            'presentation/pages/orders_screen.dart',
+            'presentation/providers/orders_providers.dart',
+            'presentation/state/orders_state.dart',
+          ]) {
+            File(
+                '${featureDir.path}${Platform.pathSeparator}${rel.replaceAll('/', Platform.pathSeparator)}',
+              )
+              ..parent.createSync(recursive: true)
+              ..writeAsStringSync('// ok');
+          }
+
+          final failCode =
+              await VerifyCommand(
+                _BufferConsole(),
+                processRunner: _FakeProcessRunner(),
+              ).run(
+                VerifyCommand.parser().parse([
+                  '--path',
+                  tempDir.path,
+                  '--skip-analyze',
+                  '--skip-test',
+                  '--skip-codegen',
+                  '--check-features',
+                  '--no-interactive',
+                ]),
+              );
+          expect(failCode, ExitCode.software.code);
+
+          // 32-bit armeabi-v7a 4 KB alignment inside AAB passes with note.
+          final elf32Bytes = Uint8List(52 + 32);
+          final d = ByteData.sublistView(elf32Bytes);
+          elf32Bytes[0] = 0x7f;
+          elf32Bytes[1] = 0x45;
+          elf32Bytes[2] = 0x4c;
+          elf32Bytes[3] = 0x46;
+          elf32Bytes[4] = 1; // ELF32
+          elf32Bytes[5] = 1;
+          elf32Bytes[6] = 1;
+          d.setUint32(28, 52, Endian.little);
+          d.setUint16(42, 32, Endian.little);
+          d.setUint16(44, 1, Endian.little);
+          d.setUint32(52, 1, Endian.little);
+          d.setUint32(80, 4096, Endian.little);
+
+          final aab32 =
+              File('${tempDir.path}${Platform.pathSeparator}armeabi32.aab')
+                ..writeAsBytesSync(
+                  _buildSingleEntryZip(
+                    entryName: 'base/lib/armeabi-v7a/libapp.so',
+                    payload: elf32Bytes,
+                    compressionMethod: 8,
+                  ),
+                );
+          final code32 =
+              await VerifyCommand(
+                _BufferConsole(),
+                processRunner: _FakeProcessRunner(),
+              ).run(
+                VerifyCommand.parser().parse([
+                  '--path',
+                  tempDir.path,
+                  '--skip-analyze',
+                  '--skip-test',
+                  '--skip-codegen',
+                  '--check-16kb',
+                  '--artifact',
+                  aab32.path,
+                  '--no-interactive',
+                ]),
+              );
+          expect(code32, ExitCode.success.code);
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }
 

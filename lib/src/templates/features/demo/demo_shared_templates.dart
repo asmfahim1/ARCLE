@@ -61,6 +61,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/common_widgets/common_button.dart';
 import '../../../../core/common_widgets/common_text_field.dart';
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/route_handler/app_navigator.dart';
 import '../../../../core/route_handler/app_routes.dart';
 import '../../../../core/utils/dialogs.dart';
 import '../../../../core/theme_manager/dimensions.dart';
@@ -107,9 +108,9 @@ class LoginForm extends StatelessWidget {
                     LoginSubmitted(
                       state.email,
                       state.password,
-                      onSuccess: () => Navigator.pushReplacementNamed(
-                        context,
+                      onSuccess: () => AppNavigator.replace<void>(
                         AppRoutes.users,
+                        context: context,
                       ),
                       onFailure: AppDialogs.showError,
                     ),
@@ -129,6 +130,7 @@ import 'package:get/get.dart';
 
 import '../../../../core/common_widgets/common_button.dart';
 import '../../../../core/common_widgets/common_text_field.dart';
+import '../../../../core/route_handler/app_navigator.dart';
 import '../../../../core/route_handler/app_routes.dart';
 import '../../../../core/utils/dialogs.dart';
 import '../../../../core/theme_manager/dimensions.dart';
@@ -167,7 +169,10 @@ class LoginForm extends StatelessWidget {
               onPressed: () => controller.login(
                 controller.email.value,
                 controller.password.value,
-                onSuccess: () => Get.offNamed<void>(AppRoutes.users),
+                onSuccess: () => AppNavigator.replace<void>(
+                  AppRoutes.users,
+                  context: context,
+                ),
                 onFailure: AppDialogs.showError,
               ),
             ),
@@ -184,6 +189,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/common_widgets/common_button.dart';
 import '../../../../core/common_widgets/common_text_field.dart';
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/route_handler/app_navigator.dart';
 import '../../../../core/route_handler/app_routes.dart';
 import '../../../../core/utils/dialogs.dart';
 import '../../../../core/theme_manager/dimensions.dart';
@@ -223,9 +229,9 @@ class LoginForm extends ConsumerWidget {
           label: context.tr('login'),
           isLoading: auth.status == AuthStatus.loading,
           onPressed: () => notifier.login(
-            onSuccess: () => Navigator.pushReplacementNamed(
-              context,
+            onSuccess: () => AppNavigator.replace<void>(
               AppRoutes.users,
+              context: context,
             ),
             onFailure: AppDialogs.showError,
           ),

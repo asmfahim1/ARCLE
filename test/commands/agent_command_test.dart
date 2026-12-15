@@ -89,5 +89,53 @@ void main() {
         }
       },
     );
+
+    test(
+      'remove validates agent names and removes .custom-agent cleanly',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_agent_rem_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+          ).writeAsStringSync('name: demo_app\n');
+
+          await AgentCommand(_QuietConsole()).run(
+            AgentCommand.parser().parse([
+              'add',
+              'custom',
+              '--path',
+              tempDir.path,
+            ]),
+          );
+          final customDir = Directory(
+            '${tempDir.path}${Platform.pathSeparator}.custom-agent',
+          );
+          expect(customDir.existsSync(), isTrue);
+
+          final badCode = await AgentCommand(_QuietConsole()).run(
+            AgentCommand.parser().parse([
+              'remove',
+              '../outside',
+              '--path',
+              tempDir.path,
+            ]),
+          );
+          expect(badCode, ExitCode.usage.code);
+
+          final okCode = await AgentCommand(_QuietConsole()).run(
+            AgentCommand.parser().parse([
+              'remove',
+              'custom',
+              '--path',
+              tempDir.path,
+            ]),
+          );
+          expect(okCode, ExitCode.success.code);
+          expect(customDir.existsSync(), isFalse);
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }

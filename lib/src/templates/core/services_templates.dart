@@ -21,17 +21,34 @@ class SecureStorageService {
   final FlutterSecureStorage _storage;
   final Map<String, String> _cache = <String, String>{};
   bool _initialized = false;
+  bool _recoveredFromError = false;
 
   /// Whether [init] has hydrated the in-memory cache from platform storage.
   bool get isInitialized => _initialized;
 
+  /// Whether [init] recovered from a corrupted/unreadable keystore state.
+  bool get recoveredFromError => _recoveredFromError;
+
   /// Loads all stored entries into the in-memory cache.
+  ///
+  /// Recovers gracefully if platform keystore decryption fails (e.g. backup
+  /// restore or biometric key invalidation) so app startup cannot crash loop.
   Future<void> init() async {
-    final entries = await _storage.readAll();
-    _cache
-      ..clear()
-      ..addAll(entries);
-    _initialized = true;
+    try {
+      final entries = await _storage.readAll();
+      _cache
+        ..clear()
+        ..addAll(entries);
+      _recoveredFromError = false;
+    } catch (_) {
+      _recoveredFromError = true;
+      _cache.clear();
+      try {
+        await _storage.deleteAll();
+      } catch (_) {}
+    } finally {
+      _initialized = true;
+    }
   }
 
   /// Writes or deletes a string value in encrypted storage and cache.
@@ -157,7 +174,12 @@ class SecureStorageService {
   Future<void> clearExcept(Iterable<String> preservedKeys) async {
     final preserved = <String, String>{};
     for (final key in preservedKeys) {
-      final value = _cache[key];
+      var value = _cache[key];
+      if (value == null && !_initialized) {
+        try {
+          value = await readAsync(key);
+        } catch (_) {}
+      }
       if (value != null) {
         preserved[key] = value;
       }
@@ -207,6 +229,7 @@ ${injectableAnno}class SessionManager {
   final SecureStorageService _storage;
   final StreamController<void> _sessionExpiredController =
       StreamController<void>.broadcast();
+  bool _expiryDispatched = false;
 
   /// Emits whenever an authenticated session expires or fails token refresh.
   Stream<void> get onSessionExpired => _sessionExpiredController.stream;
@@ -233,6 +256,7 @@ ${injectableAnno}class SessionManager {
     String? email,
     String? name,
   }) async {
+    _expiryDispatched = false;
     await _storage.saveString(StorageKeys.accessToken, accessToken);
     if (refreshToken != null) {
       await _storage.saveString(StorageKeys.refreshToken, refreshToken);
@@ -264,6 +288,7 @@ ${injectableAnno}class SessionManager {
     required String accessToken,
     String? refreshToken,
   }) async {
+    _expiryDispatched = false;
     await _storage.saveString(StorageKeys.accessToken, accessToken);
     if (refreshToken != null) {
       await _storage.saveString(StorageKeys.refreshToken, refreshToken);
@@ -290,9 +315,11 @@ ${injectableAnno}class SessionManager {
 
   /// Notifies session listeners that the current session has expired.
   void notifySessionExpired() {
-    if (!_sessionExpiredController.isClosed) {
-      _sessionExpiredController.add(null);
+    if (_expiryDispatched || _sessionExpiredController.isClosed) {
+      return;
     }
+    _expiryDispatched = true;
+    _sessionExpiredController.add(null);
   }
 
   /// Releases internal stream resources.

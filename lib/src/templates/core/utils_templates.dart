@@ -97,6 +97,25 @@ class AppLogger {
     return value;
   }
 
+  static String _redactUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || uri.queryParameters.isEmpty) {
+      return rawUrl;
+    }
+    final sanitized = <String, String>{};
+    for (final entry in uri.queryParameters.entries) {
+      final lower = entry.key.toLowerCase();
+      final isSensitive =
+          _sensitiveKeys.contains(lower) ||
+          lower.contains('password') ||
+          lower.contains('token') ||
+          lower.contains('secret') ||
+          lower.contains('key');
+      sanitized[entry.key] = isSensitive ? '***REDACTED***' : entry.value;
+    }
+    return uri.replace(queryParameters: sanitized).toString();
+  }
+
   /// Print the complete API exchange using only the fields useful for debugging.
   static void apiCall({
     String? method,
@@ -108,6 +127,7 @@ class AppLogger {
     if (!kDebugMode || !_enableLogging) return;
     const color = '\\x1B[36m';
     const reset = '\\x1B[0m';
+    final safeUrl = _redactUrl(url);
     final safeRequest = _redact(requestBody);
     final safeResponse = _redact(responseBody);
     final buffer = StringBuffer()
@@ -116,7 +136,7 @@ class AppLogger {
       buffer.writeln('\$color** Method **\$reset \${method.toUpperCase()}');
     }
     buffer
-      ..writeln('\$color** URL **\$reset \$url')
+      ..writeln('\$color** URL **\$reset \$safeUrl')
       ..writeln('\$color** Endpoint **\$reset \$endpoint')
       ..writeln('\$color** Request Body **\$reset \$safeRequest')
       ..writeln('\$color** Response Body **\$reset \$safeResponse')
@@ -192,7 +212,7 @@ enum LogLevel {
 /// For form-specific validation, use [AppValidators].
 class Validators {
   static bool isEmail(String value) {
-    final regex = RegExp(r'^[\\w.-]+@[\\w.-]+\\.\\w{2,}\$');
+    final regex = RegExp(r'^[\\w.+-]+@[\\w.-]+\\.\\w{2,}\$');
     return regex.hasMatch(value.trim());
   }
   
@@ -206,8 +226,10 @@ class Validators {
   }
   
   static bool isStrongPassword(String value) {
-    // At least 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special
-    final regex = RegExp(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@\$!%*?&])[A-Za-z\\d@\$!%*?&]{8,}\$');
+    // At least 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 symbol
+    final regex = RegExp(
+      r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,}\$',
+    );
     return regex.hasMatch(value);
   }
 }
@@ -228,7 +250,7 @@ class AppValidators {
     if (value == null || value.trim().isEmpty) {
       return 'Email is required';
     }
-    final regex = RegExp(r'^[\\w.-]+@[\\w.-]+\\.\\w{2,}\$');
+    final regex = RegExp(r'^[\\w.+-]+@[\\w.-]+\\.\\w{2,}\$');
     if (!regex.hasMatch(value.trim())) {
       return 'Please enter a valid email address';
     }
@@ -260,7 +282,7 @@ class AppValidators {
     if (!RegExp(r'[0-9]').hasMatch(value)) {
       return 'Password must contain at least one number';
     }
-    if (!RegExp(r'[@\$!%*?&]').hasMatch(value)) {
+    if (!RegExp(r'[^A-Za-z0-9\\s]').hasMatch(value)) {
       return 'Password must contain at least one special character';
     }
     return null;

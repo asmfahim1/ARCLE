@@ -108,7 +108,7 @@ class RouteUpdater {
     final bindingImport =
         "import '../../features/$featureName/presentation/bindings/${featureName}_binding.dart';";
     final entryLine =
-        "    GetPage(name: AppRoutes.${_camelCase(className)}, page: () => const ${className}Screen(), binding: ${className}Binding()),";
+        "    GetPage(name: AppRoutes.${_camelCase(className)}, page: () => const ${className}Screen(), binding: ${className}Binding(), middlewares: [AppRouter.guardMiddleware]),";
 
     var content = routerFile.readAsStringSync();
 

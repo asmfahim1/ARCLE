@@ -49,4 +49,28 @@ class CliOptions {
   static void printJson(Console console, Map<String, Object?> payload) {
     console.line(jsonEncode(payload));
   }
+
+  /// Emits an error via JSON (`{"ok": false, ...}`) when [jsonMode] is active,
+  /// or via [onTextError] otherwise, and returns [exitCode].
+  static int fail(
+    Console console, {
+    required bool jsonMode,
+    required String message,
+    required int exitCode,
+    void Function(String)? onTextError,
+    String? command,
+  }) {
+    if (jsonMode) {
+      printJson(console, {
+        'ok': false,
+        if (command != null) 'command': command,
+        'error': message,
+      });
+    } else if (onTextError != null) {
+      onTextError(message);
+    } else {
+      console.error(message);
+    }
+    return exitCode;
+  }
 }

@@ -12,6 +12,7 @@ import '../templates/project_docs_templates.dart';
 import '../templates/scripts/scripts_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
@@ -22,7 +23,7 @@ class ConfigureAiCommand {
   final Console console;
 
   static ArgParser parser() {
-    return ArgParser()
+    final p = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption(
         'path',
@@ -48,28 +49,49 @@ class ConfigureAiCommand {
         help: 'Overwrite existing AI config files',
         negatable: false,
       );
+    return CliOptions.addOutputFlags(p);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
 
     if (cmd['help'] == true) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'configure-ai',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
     final targetDir = Directory(cmd['path'] as String);
     final force = cmd['force'] as bool;
-    final interactive = cmd['interactive'] as bool;
+    final interactive = (cmd['interactive'] as bool) && !jsonMode;
     final explicitAgent = (cmd['agent'] as String?)?.trim().toLowerCase();
 
     final pubspec = File(
       '${targetDir.path}${Platform.pathSeparator}pubspec.yaml',
     );
     if (!pubspec.existsSync()) {
-      ui.error('No pubspec.yaml found. Run from a Flutter project directory.');
-      ui.info('Usage: arcle configure-ai [--path <project_dir>]');
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error(
+          'No pubspec.yaml found. Run from a Flutter project directory.',
+        );
+        ui.info('Usage: arcle configure-ai [--path <project_dir>]');
+        return ExitCode.usage.code;
+      }
+      return CliOptions.fail(
+        console,
+        jsonMode: true,
+        command: 'configure-ai',
+        message: 'No pubspec.yaml found. Run from a Flutter project directory.',
+        exitCode: ExitCode.usage.code,
+      );
     }
 
     ui.section('AI Agent Configuration');
@@ -85,15 +107,21 @@ class ConfigureAiCommand {
       ui.info('No arcle.yaml found. Please select your state management:');
       state = StatePicker(console).resolve(null, interactive: interactive);
       if (state == null) {
-        ui.error('No state management selected. Aborting.');
-        return ExitCode.usage.code;
+        return CliOptions.fail(
+          console,
+          jsonMode: jsonMode,
+          command: 'configure-ai',
+          message: 'No state management selected. Aborting.',
+          exitCode: ExitCode.usage.code,
+          onTextError: ui.error,
+        );
       }
     }
 
     final aiDir = Directory('${targetDir.path}${Platform.pathSeparator}.ai');
     if (aiDir.existsSync() && !force) {
       ui.warn('.ai/ already exists. Use --force to overwrite.');
-      console.line('');
+      ui.raw('');
     }
 
     final agentIndex = _resolveAgentIndex(
@@ -103,7 +131,15 @@ class ConfigureAiCommand {
     );
 
     if (agentIndex < 0 || agentIndex >= 4) {
-      ui.info('AI configuration skipped.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'configure-ai',
+          'skipped': true,
+        });
+      } else {
+        ui.info('AI configuration skipped.');
+      }
       return ExitCode.success.code;
     }
 
@@ -152,9 +188,20 @@ class ConfigureAiCommand {
 
     _writeFiles(targetDir, files, force: force, ui: ui);
 
-    ui.success('AI configuration complete!');
-    console.line('');
-    ui.info('Run arcle review --ai to use AI-powered code review.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'configure-ai',
+        'project': projectName,
+        'state': state.label,
+        'agent': explicitAgent ?? 'all',
+        'files': files.keys.toList()..sort(),
+      });
+    } else {
+      ui.success('AI configuration complete!');
+      console.line('');
+      ui.info('Run arcle review --ai to use AI-powered code review.');
+    }
     return ExitCode.success.code;
   }
 

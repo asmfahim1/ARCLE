@@ -7,6 +7,7 @@ import '../state_management.dart';
 import '../templates/core/localization_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
@@ -40,18 +41,35 @@ class AddCommand {
         abbr: 'f',
         help: 'Overwrite existing localization files',
         negatable: false,
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        help: 'Prompt for missing state management selection',
+        defaultsTo: true,
       );
+    CliOptions.addOutputFlags(localeParser);
 
-    return ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
+    final root = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    CliOptions.addOutputFlags(root);
+    return root
       ..addCommand('locale', localeParser)
       ..addCommand('loc', localeParser); // short alias
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true || cmd.command == null) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'add',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
@@ -60,37 +78,64 @@ class AddCommand {
       case 'loc':
         return _runAddLocale(cmd.command!);
       default:
-        ui.error('Unknown add subcommand: ${cmd.command!.name}');
-        console.line(_usage());
-        return ExitCode.usage.code;
+        return CliOptions.fail(
+          console,
+          jsonMode: jsonMode,
+          command: 'add',
+          message: 'Unknown add subcommand: ${cmd.command!.name}',
+          exitCode: ExitCode.usage.code,
+          onTextError: ui.error,
+        );
     }
   }
 
   // ─── Add locale ──────────────────────────────────────────────────────────
 
   Future<int> _runAddLocale(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final interactive = CliOptions.readBool(cmd, 'interactive');
     final ui = CliUi(console);
     final langCode = cmd.rest.isNotEmpty
         ? cmd.rest.first.trim().toLowerCase()
         : null;
 
     if (langCode == null || langCode.isEmpty) {
-      ui.error('Missing locale code.');
-      ui.info('Usage: arcle add locale <code>  (e.g. en, bn, fr, my)');
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error('Missing locale code.');
+        ui.info('Usage: arcle add locale <code>  (e.g. en, bn, fr, my)');
+        return ExitCode.usage.code;
+      }
+      return CliOptions.fail(
+        console,
+        jsonMode: true,
+        command: 'add locale',
+        message: 'Missing locale code. Usage: arcle add locale <code>',
+        exitCode: ExitCode.usage.code,
+      );
     }
 
     if (!RegExp(r'^[a-z]{2,3}$').hasMatch(langCode)) {
-      ui.error(
-        'Invalid locale code "$langCode". Use an ISO 639-1 two- or three-letter code.',
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'add locale',
+        message:
+            'Invalid locale code "$langCode". Use an ISO 639-1 two- or three-letter code.',
+        exitCode: ExitCode.usage.code,
+        onTextError: ui.error,
       );
-      return ExitCode.usage.code;
     }
 
     final targetDir = Directory(cmd['path'] as String);
     if (!targetDir.existsSync()) {
-      ui.error('Project directory does not exist: ${targetDir.path}');
-      return ExitCode.software.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'add locale',
+        message: 'Project directory does not exist: ${targetDir.path}',
+        exitCode: ExitCode.software.code,
+        onTextError: ui.error,
+      );
     }
 
     final config = ArcleConfig.readFrom(targetDir);
@@ -106,12 +151,21 @@ class AddCommand {
         'Detected state management from ${ArcleConfig.filename}: ${state.label}.',
       );
     } else {
-      state = StatePicker(console).resolve(null, interactive: true);
+      state = StatePicker(
+        console,
+      ).resolve(null, interactive: interactive && !jsonMode);
     }
 
     if (state == null) {
-      ui.error('No state management selected. Use --state bloc|getx|riverpod.');
-      return ExitCode.usage.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'add locale',
+        message:
+            'No state management selected. Use --state bloc|getx|riverpod.',
+        exitCode: ExitCode.usage.code,
+        onTextError: ui.error,
+      );
     }
 
     final country = LocalizationTemplates.countryCode(langCode);
@@ -149,11 +203,22 @@ class AddCommand {
     _createLocaleJson(targetDir, langCode, force, ui);
     _ensurePubspec(targetDir, ui);
 
-    ui.success('Locale "$langCode" added.');
-    if (isFirstLocale) {
-      ui.info(
-        'Register AppLocalizations.delegate in your MaterialApp localizationsDelegates.',
-      );
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'add locale',
+        'locale': langCode,
+        'country': country,
+        'state': state.label,
+        'createdInfrastructure': isFirstLocale,
+      });
+    } else {
+      ui.success('Locale "$langCode" added.');
+      if (isFirstLocale) {
+        ui.info(
+          'Register AppLocalizations.delegate in your MaterialApp localizationsDelegates.',
+        );
+      }
     }
     return ExitCode.success.code;
   }

@@ -199,19 +199,33 @@ class CreateCommand {
 
     if (cmd['no-flutter-create'] == true) {
       if (!targetDir.existsSync()) {
-        ui.error('Target directory does not exist: ${targetDir.path}');
-        return ExitCode.noInput.code;
+        return _fail(
+          jsonMode,
+          ui,
+          'Target directory does not exist: ${targetDir.path}',
+          ExitCode.noInput.code,
+        );
       }
       ui.warn('Skipping flutter create (scaffolding only).');
       await generator.scaffold(targetDir);
       final pubCode = await generator.pubGet(targetDir);
       if (pubCode != ExitCode.success.code) {
-        return pubCode;
+        return _fail(
+          jsonMode,
+          ui,
+          'flutter pub get failed (exit $pubCode).',
+          pubCode,
+        );
       }
       if (state == StateManagement.bloc) {
         final codegenCode = await generator.buildRunner(targetDir);
         if (codegenCode != ExitCode.success.code) {
-          return codegenCode;
+          return _fail(
+            jsonMode,
+            ui,
+            'build_runner failed (exit $codegenCode).',
+            codegenCode,
+          );
         }
       }
       await generator.formatProject(targetDir);
@@ -231,18 +245,28 @@ class CreateCommand {
     final org = (cmd['org'] as String?)?.trim();
     final code = await generator.flutterCreate(projectName, basePath, org: org);
     if (code != ExitCode.success.code) {
-      return code;
+      return _fail(jsonMode, ui, 'flutter create failed (exit $code).', code);
     }
 
     await generator.scaffold(targetDir);
     final pubCode = await generator.pubGet(targetDir);
     if (pubCode != ExitCode.success.code) {
-      return pubCode;
+      return _fail(
+        jsonMode,
+        ui,
+        'flutter pub get failed (exit $pubCode).',
+        pubCode,
+      );
     }
     if (state == StateManagement.bloc) {
       final codegenCode = await generator.buildRunner(targetDir);
       if (codegenCode != ExitCode.success.code) {
-        return codegenCode;
+        return _fail(
+          jsonMode,
+          ui,
+          'build_runner failed (exit $codegenCode).',
+          codegenCode,
+        );
       }
     } else {
       ui.info('Build runner skipped (not required for ${state.label}).');
@@ -273,6 +297,20 @@ class CreateCommand {
       'code .                         ← Open in VS Code',
     ], projectPath: targetDir.path);
     return ExitCode.success.code;
+  }
+
+  int _fail(bool jsonMode, CliUi ui, String message, int exitCode) {
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': false,
+        'command': 'create',
+        'error': message,
+        'exitCode': exitCode,
+      });
+    } else {
+      ui.error(message);
+    }
+    return exitCode;
   }
 
   String _usage() {

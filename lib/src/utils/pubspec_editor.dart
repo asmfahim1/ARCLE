@@ -239,15 +239,46 @@ class PubspecEditor {
     lines[sectionIdx] = '$sectionName:';
     if (inner.isEmpty) return true;
 
-    final entries = inner
-        .split(',')
-        .map((part) => part.trim())
-        .where((part) => part.isNotEmpty)
-        .toList();
+    final entries = _splitTopLevelYamlEntries(inner);
     for (var i = entries.length - 1; i >= 0; i--) {
       lines.insert(sectionIdx + 1, '  ${entries[i]}');
     }
     return true;
+  }
+
+  static List<String> _splitTopLevelYamlEntries(String inner) {
+    final entries = <String>[];
+    var start = 0;
+    var braceDepth = 0;
+    var bracketDepth = 0;
+    var inSingle = false;
+    var inDouble = false;
+
+    for (var i = 0; i < inner.length; i++) {
+      final ch = inner[i];
+      if (ch == "'" && !inDouble) {
+        inSingle = !inSingle;
+      } else if (ch == '"' && !inSingle) {
+        inDouble = !inDouble;
+      } else if (!inSingle && !inDouble) {
+        if (ch == '{') {
+          braceDepth++;
+        } else if (ch == '}' && braceDepth > 0) {
+          braceDepth--;
+        } else if (ch == '[') {
+          bracketDepth++;
+        } else if (ch == ']' && bracketDepth > 0) {
+          bracketDepth--;
+        } else if (ch == ',' && braceDepth == 0 && bracketDepth == 0) {
+          final part = inner.substring(start, i).trim();
+          if (part.isNotEmpty) entries.add(part);
+          start = i + 1;
+        }
+      }
+    }
+    final tail = inner.substring(start).trim();
+    if (tail.isNotEmpty) entries.add(tail);
+    return entries;
   }
 
   static bool _hasPackageInSection(

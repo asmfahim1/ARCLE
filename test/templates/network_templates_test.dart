@@ -86,6 +86,7 @@ void main() {
       expect(code, contains('String? method,'));
       expect(code, contains('** Method **'));
       expect(code, contains(r'${method.toUpperCase()}'));
+      expect(code, contains('_redactUrl(url)'));
     });
 
     test('dioClient passes method to AppLogger.apiCall', () {

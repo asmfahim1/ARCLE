@@ -77,7 +77,10 @@ class Apk16KbAnalyzer {
           continue;
         }
 
-        final elfResult = _analyzeElf16Kb(libraryBytes);
+        final elfResult = _analyzeElf16Kb(
+          libraryBytes,
+          is32BitAbi: _is32BitAbiPath(entry.fileName),
+        );
         if (elfResult.error != null) {
           hasUnknown = true;
           details.add('UNKNOWN ${entry.fileName}: ${elfResult.error}');
@@ -86,7 +89,13 @@ class Apk16KbAnalyzer {
 
         issues.addAll(elfResult.issues);
         if (issues.isEmpty) {
-          details.add('PASS ${entry.fileName}');
+          if (elfResult.notes.isNotEmpty) {
+            details.add(
+              'NOTE ${entry.fileName}: ${elfResult.notes.join('; ')}',
+            );
+          } else {
+            details.add('PASS ${entry.fileName}');
+          }
         } else {
           hasFailure = true;
           details.add('FAIL ${entry.fileName}: ${issues.join('; ')}');
@@ -295,7 +304,14 @@ class Apk16KbAnalyzer {
     }
   }
 
-  _ElfCheckResult _analyzeElf16Kb(List<int> bytes) {
+  static bool _is32BitAbiPath(String entryName) {
+    return entryName.contains('/armeabi-v7a/') ||
+        entryName.startsWith('lib/armeabi-v7a/') ||
+        entryName.contains('/x86/') ||
+        entryName.startsWith('lib/x86/');
+  }
+
+  _ElfCheckResult _analyzeElf16Kb(List<int> bytes, {required bool is32BitAbi}) {
     if (bytes.length < 16 ||
         bytes[0] != 0x7f ||
         bytes[1] != 0x45 ||
@@ -318,6 +334,7 @@ class Apk16KbAnalyzer {
     final byteList = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
     final data = ByteData.sublistView(byteList);
     final issues = <String>[];
+    final notes = <String>[];
 
     late final int phoff;
     late final int phentsize;
@@ -387,6 +404,15 @@ class Apk16KbAnalyzer {
 
       if (type != 1) continue;
 
+      if (elfClass == 1 || is32BitAbi) {
+        if (align < 16384) {
+          notes.add(
+            '32-bit ELF PT_LOAD[$i] has p_align=$align (16 KB enforcement targets 64-bit ABIs arm64-v8a/x86_64)',
+          );
+        }
+        continue;
+      }
+
       if (align < 16384) {
         issues.add('PT_LOAD[$i] has p_align=$align, expected at least 16384');
       }
@@ -397,7 +423,7 @@ class Apk16KbAnalyzer {
       }
     }
 
-    return _ElfCheckResult(issues: issues);
+    return _ElfCheckResult(issues: issues, notes: notes);
   }
 }
 
@@ -420,8 +446,13 @@ class _ZipEntry {
 }
 
 class _ElfCheckResult {
-  const _ElfCheckResult({this.issues = const [], this.error});
+  const _ElfCheckResult({
+    this.issues = const [],
+    this.notes = const [],
+    this.error,
+  });
 
   final List<String> issues;
+  final List<String> notes;
   final String? error;
 }

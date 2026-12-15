@@ -130,6 +130,22 @@ flutter:
         contains('dev_dependencies:\r\n  mocktail: ^1.0.4\r\n  test: ^1.25.0'),
       );
     });
+
+    test(
+      'preserves nested inline maps with internal commas during expansion',
+      () {
+        const nested =
+            'name: nested_app\n'
+            'dependencies: { my_pkg: { git: https://x/y.git, ref: main }, http: ^1.2.2 }\n';
+        final updated = PubspecEditor.addDependency(nested, 'get_it', '^9.0.0');
+        expect(
+          updated,
+          contains('  my_pkg: { git: https://x/y.git, ref: main }'),
+        );
+        expect(updated, contains('  get_it: ^9.0.0'));
+        expect(updated, contains('  http: ^1.2.2'));
+      },
+    );
   });
 
   group('DartImportNormalizer', () {

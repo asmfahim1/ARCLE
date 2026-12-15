@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:io/io.dart';
 
 import '../ui/cli_ui.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/history_writer.dart';
 import '../utils/string_helpers.dart';
@@ -42,38 +43,67 @@ class HistoryCommand {
         help: 'Directory of an ARCLE Flutter project',
         defaultsTo: Directory.current.path,
       );
+    CliOptions.addOutputFlags(add);
 
-    return ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
-      ..addCommand('add', add);
+    final root = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    CliOptions.addOutputFlags(root);
+    return root..addCommand('add', add);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'history',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
     if (cmd.command == null || cmd.command!.name != 'add') {
-      ui.error('Unknown history command.');
-      console.line(_usage());
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error('Unknown history command.');
+        console.line(_usage());
+        return ExitCode.usage.code;
+      }
+      return CliOptions.fail(
+        console,
+        jsonMode: true,
+        command: 'history',
+        message: 'Unknown history command.',
+        exitCode: ExitCode.usage.code,
+      );
     }
 
     return _runAdd(cmd.command!);
   }
 
   Future<int> _runAdd(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     final summary = (cmd['summary'] as String?)?.trim();
     if (summary == null || summary.isEmpty) {
-      ui.error('Missing --summary.');
-      ui.info(
-        'Usage: arcle history add --summary "<what changed>" '
-        '[--feature <name>] [--agent claude|codex|gemini|human]',
+      if (!jsonMode) {
+        ui.error('Missing --summary.');
+        ui.info(
+          'Usage: arcle history add --summary "<what changed>" '
+          '[--feature <name>] [--agent claude|codex|gemini|human]',
+        );
+        return ExitCode.usage.code;
+      }
+      return CliOptions.fail(
+        console,
+        jsonMode: true,
+        command: 'history add',
+        message: 'Missing --summary.',
+        exitCode: ExitCode.usage.code,
       );
-      return ExitCode.usage.code;
     }
 
     final agent = (cmd['agent'] as String?)?.trim();
@@ -93,14 +123,15 @@ class HistoryCommand {
     );
     ui.itemUpdated('docs/HISTORY.md');
 
+    var featureUpdated = false;
     if (feature != null) {
-      final wrote = HistoryWriter.appendFeature(
+      featureUpdated = HistoryWriter.appendFeature(
         targetDir,
         feature: feature,
         summary: summary,
         agent: agentLabel,
       );
-      if (wrote) {
+      if (featureUpdated) {
         ui.itemUpdated('lib/features/$feature/docs/${feature}_history.md');
       } else {
         ui.warn(
@@ -111,7 +142,18 @@ class HistoryCommand {
       }
     }
 
-    ui.success('History updated.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'history add',
+        'summary': summary,
+        'agent': agentLabel,
+        'feature': feature,
+        'featureHistoryUpdated': featureUpdated,
+      });
+    } else {
+      ui.success('History updated.');
+    }
     return ExitCode.success.code;
   }
 

@@ -88,6 +88,57 @@ class FeatureGenerator {
     ui.info('Includes: data/domain/presentation + routing + DI wiring');
   }
 
+  /// Runs `build_runner` on BLoC projects when packages are resolved so new
+  /// `@injectable` / `@lazySingleton` feature classes are registered immediately.
+  Future<bool> syncBlocDi(Directory base, {bool skipCodegen = false}) async {
+    if (state != StateManagement.bloc || skipCodegen) {
+      return false;
+    }
+
+    final pkgConfig = File(
+      '${base.path}${Platform.pathSeparator}.dart_tool${Platform.pathSeparator}package_config.json',
+    );
+    final pubspec = File('${base.path}${Platform.pathSeparator}pubspec.yaml');
+    final hasBuildRunner =
+        pubspec.existsSync() &&
+        pubspec.readAsStringSync().contains('build_runner');
+
+    if (!pkgConfig.existsSync() || !hasBuildRunner) {
+      ui.info(
+        'Run "arcle auto-gen-di" once dependencies are installed to register DI.',
+      );
+      return false;
+    }
+
+    ui.step('CODEGEN ', 'Updating BLoC DI (build_runner)...');
+    try {
+      final result = await processRunner.run(
+        'dart',
+        const [
+          'run',
+          'build_runner',
+          'build',
+          '--force-jit',
+          '--delete-conflicting-outputs',
+        ],
+        workingDirectory: base.path,
+        runInShell: true,
+      );
+      if (result.exitCode == 0) {
+        ui.success('⚡ DI updated cleanly (injection.config.dart).');
+        return true;
+      }
+      ui.warn(
+        'build_runner could not finish automatically; run "arcle auto-gen-di".',
+      );
+    } catch (_) {
+      ui.warn(
+        'Could not run build_runner automatically; run "arcle auto-gen-di".',
+      );
+    }
+    return false;
+  }
+
   /// Formats `lib` and `test` inside [base] using `dart format` when available.
   Future<void> formatProject(Directory base) {
     return DartImportNormalizer.formatProjectDir(processRunner, base);

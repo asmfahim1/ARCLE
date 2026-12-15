@@ -318,12 +318,18 @@ class ${className}RepositoryImpl implements ${className}Repository {
         return Failure(ServerFailure(baseResponse.message));
       }
 
-      final rawList = baseResponse.data is List
-          ? baseResponse.data as List
-          : const <dynamic>[];
+      final rawList = _extractRawList(baseResponse.data);
+      if (rawList == null) {
+        final cached = _local.getCachedItems();
+        if (cached.isNotEmpty) {
+          return Success(cached.map((model) => model.toEntity()).toList());
+        }
+        return const Failure(ServerFailure('Unexpected response format'));
+      }
+
       final models = rawList
-          .whereType<Map<String, dynamic>>()
-          .map(${className}Model.fromJson)
+          .whereType<Map>()
+          .map((item) => ${className}Model.fromJson(Map<String, dynamic>.from(item)))
           .toList();
       await _local.cacheItems(models);
       return Success(models.map((model) => model.toEntity()).toList());
@@ -334,6 +340,15 @@ class ${className}RepositoryImpl implements ${className}Repository {
       }
       return Failure(AppFailure.fromException(e, stack));
     }
+  }
+
+  List<dynamic>? _extractRawList(dynamic data) {
+    if (data is List) return data;
+    if (data is Map) {
+      final nested = data['items'] ?? data['results'] ?? data['data'];
+      if (nested is List) return nested;
+    }
+    return null;
   }
 }
 ''';

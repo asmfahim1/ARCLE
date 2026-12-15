@@ -41,6 +41,11 @@ class FeatureCommand {
         negatable: false,
       )
       ..addFlag(
+        'skip-codegen',
+        help: 'Skip automatic build_runner DI regeneration on BLoC projects',
+        negatable: false,
+      )
+      ..addFlag(
         'interactive',
         abbr: 'i',
         help: 'Prompt for any missing values',
@@ -196,6 +201,10 @@ class FeatureCommand {
     ui.step('FEATURE ', normalizedSnake);
     ui.step('STATE   ', '${state.label} ${_stateIcon(state)}');
     generator.createFeature(targetDir, trimmedName);
+    final diUpdated = await generator.syncBlocDi(
+      targetDir,
+      skipCodegen: CliOptions.readBool(cmd, 'skip-codegen'),
+    );
     await generator.formatProject(targetDir);
     if (jsonMode) {
       final generatedFiles = FeatureTemplates.files(
@@ -208,6 +217,7 @@ class FeatureCommand {
         'command': 'feature',
         'feature': normalizedSnake,
         'state': state.label,
+        'diUpdated': diUpdated,
         'files': generatedFiles,
       });
     }

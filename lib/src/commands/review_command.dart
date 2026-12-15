@@ -241,19 +241,24 @@ class ReviewCommand {
       'Scanning changed files for missing test counterparts...',
     );
 
-    final changedFiles = await _getChangedDartFiles(dir, staged: staged);
-    if (changedFiles == null) {
-      ui.warn('Not a git repository or git not available — skipping scan.');
-      return 0;
+    final gitChangedFiles = await _getChangedDartFiles(dir, staged: staged);
+    final List<String> candidateFiles;
+    if (gitChangedFiles == null) {
+      ui.info(
+        'Not a git repository — scanning custom feature and lib/ modules.',
+      );
+      candidateFiles = _collectNonGitCandidateFiles(dir);
+    } else {
+      candidateFiles = gitChangedFiles;
     }
 
-    if (changedFiles.isEmpty) {
+    if (candidateFiles.isEmpty) {
       ui.success('No changed lib/ files to check.');
       return 0;
     }
 
     final missing = <String>[];
-    for (final relPath in changedFiles) {
+    for (final relPath in candidateFiles) {
       if (_isExcludedFromTestScan(relPath)) continue;
       final testPath = _toTestPath(relPath);
       if (testPath == null) continue;
@@ -265,15 +270,42 @@ class ReviewCommand {
     }
 
     if (missing.isEmpty) {
-      ui.success('All changed files have test counterparts.');
+      ui.success(
+        gitChangedFiles == null
+            ? 'All scanned modules have test counterparts.'
+            : 'All changed files have test counterparts.',
+      );
       return 0;
     }
 
-    ui.warn('${missing.length} changed file(s) have no test counterpart:');
+    ui.warn(
+      '${missing.length} ${gitChangedFiles == null ? 'lib/' : 'changed'} file(s) have no test counterpart:',
+    );
     for (final f in missing) {
       ui.raw('    └ $f');
     }
     return missing.length;
+  }
+
+  List<String> _collectNonGitCandidateFiles(Directory dir) {
+    final libDir = Directory('${dir.path}${Platform.pathSeparator}lib');
+    if (!libDir.existsSync()) return const [];
+    final baseNormalized = dir.absolute.path.replaceAll('\\', '/');
+    final files = <String>[];
+    for (final entity in libDir.listSync(recursive: true, followLinks: false)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final full = entity.absolute.path.replaceAll('\\', '/');
+      if (!full.startsWith('$baseNormalized/')) continue;
+      final rel = full.substring(baseNormalized.length + 1);
+      if (rel.startsWith('lib/core/') ||
+          rel.startsWith('lib/app/') ||
+          rel.startsWith('lib/features/demo/') ||
+          rel.startsWith('lib/features/settings/')) {
+        continue;
+      }
+      files.add(rel);
+    }
+    return files..sort();
   }
 
   bool _isExcludedFromTestScan(String relPath) {

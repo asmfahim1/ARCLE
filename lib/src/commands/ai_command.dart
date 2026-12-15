@@ -7,6 +7,7 @@ import '../state_management.dart';
 import '../templates/ai/agent_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/state_picker.dart';
 
@@ -17,6 +18,7 @@ class AiCommand {
 
   static ArgParser parser() {
     final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    CliOptions.addOutputFlags(parser);
 
     // init subcommand
     final initParser = ArgParser()
@@ -28,56 +30,82 @@ class AiCommand {
         allowed: const ['bloc', 'getx', 'riverpod'],
         help: 'State management option (bloc, getx, riverpod)',
       )
-      ..addFlag('force', abbr: 'f', negatable: false);
+      ..addFlag('force', abbr: 'f', negatable: false)
+      ..addFlag('interactive', abbr: 'i', defaultsTo: true);
+    CliOptions.addOutputFlags(initParser);
     parser.addCommand('init', initParser);
 
     // sync subcommand
     final syncParser = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
+    CliOptions.addOutputFlags(syncParser);
     parser.addCommand('sync', syncParser);
 
     // validate subcommand
     final validateParser = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
+    CliOptions.addOutputFlags(validateParser);
     parser.addCommand('validate', validateParser);
 
     // doctor subcommand
     final doctorParser = ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
       ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
+    CliOptions.addOutputFlags(doctorParser);
     parser.addCommand('doctor', doctorParser);
 
     return parser;
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true || cmd.command == null) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'ai',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
     final sub = cmd.command!;
+    final subJsonMode = CliOptions.configureOutput(console, sub);
     switch (sub.name) {
       case 'init':
-        return _runInit(ui, sub);
+        return _runInit(ui, sub, jsonMode: subJsonMode);
       case 'sync':
-        return _runSync(ui, sub);
+        return _runSync(ui, sub, jsonMode: subJsonMode);
       case 'validate':
-        return _runValidate(ui, sub);
+        return _runValidate(ui, sub, jsonMode: subJsonMode);
       case 'doctor':
-        return _runDoctor(ui, sub);
+        return _runDoctor(ui, sub, jsonMode: subJsonMode);
       default:
-        ui.error('Unknown ai subcommand: ${sub.name}');
-        return ExitCode.usage.code;
+        return CliOptions.fail(
+          console,
+          jsonMode: subJsonMode,
+          command: 'ai',
+          message: 'Unknown ai subcommand: ${sub.name}',
+          exitCode: ExitCode.usage.code,
+          onTextError: ui.error,
+        );
     }
   }
 
-  Future<int> _runInit(CliUi ui, ArgResults cmd) async {
+  Future<int> _runInit(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     final targetDir = Directory(cmd['path'] as String);
     final force = cmd['force'] as bool;
+    final interactive = CliOptions.readBool(cmd, 'interactive');
 
     // Resolve state
     final config = ArcleConfig.readFrom(targetDir);
@@ -90,12 +118,20 @@ class AiCommand {
       state = config!.state;
       ui.info('Detected state from arcle.yaml: ${state.label}');
     } else {
-      state = StatePicker(console).resolve(null, interactive: true);
+      state = StatePicker(
+        console,
+      ).resolve(null, interactive: interactive && !jsonMode);
     }
 
     if (state == null) {
-      ui.error('State management selection required.');
-      return ExitCode.usage.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'ai init',
+        message: 'State management selection required.',
+        exitCode: ExitCode.usage.code,
+        onTextError: ui.error,
+      );
     }
 
     final projectName =
@@ -108,21 +144,39 @@ class AiCommand {
 
     _writeAiFiles(ui, targetDir, projectName, state, force: force);
 
-    ui.success('AI configuration initialized in .ai/');
-    ui.info('Edit .ai/settings.yaml to customize AI behavior.');
-    ui.info('Run "arcle agent add claude" to add Claude Code support.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'ai init',
+        'project': projectName,
+        'state': state.label,
+      });
+    } else {
+      ui.success('AI configuration initialized in .ai/');
+      ui.info('Edit .ai/settings.yaml to customize AI behavior.');
+      ui.info('Run "arcle agent add claude" to add Claude Code support.');
+    }
     return ExitCode.success.code;
   }
 
-  Future<int> _runSync(CliUi ui, ArgResults cmd) async {
+  Future<int> _runSync(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     final targetDir = Directory(cmd['path'] as String);
     final config = ArcleConfig.readFrom(targetDir);
 
     if (config == null) {
-      ui.error(
-        'arcle.yaml not found. Run "arcle init" or "arcle create" first.',
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'ai sync',
+        message:
+            'arcle.yaml not found. Run "arcle init" or "arcle create" first.',
+        exitCode: ExitCode.software.code,
+        onTextError: ui.error,
       );
-      return ExitCode.software.code;
     }
 
     final aiSettingsFile = File(
@@ -131,8 +185,14 @@ class AiCommand {
     );
 
     if (!aiSettingsFile.existsSync()) {
-      ui.error('.ai/settings.yaml not found. Run "arcle ai init" first.');
-      return ExitCode.software.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'ai sync',
+        message: '.ai/settings.yaml not found. Run "arcle ai init" first.',
+        exitCode: ExitCode.software.code,
+        onTextError: ui.error,
+      );
     }
 
     ui.section('🔄 Syncing AI Configuration');
@@ -147,11 +207,23 @@ class AiCommand {
       ui.itemUpdated('.ai/settings.yaml');
     }
 
-    ui.success('AI configuration synced from arcle.yaml.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'ai sync',
+        'state': config.state.label,
+      });
+    } else {
+      ui.success('AI configuration synced from arcle.yaml.');
+    }
     return ExitCode.success.code;
   }
 
-  Future<int> _runValidate(CliUi ui, ArgResults cmd) async {
+  Future<int> _runValidate(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     final targetDir = Directory(cmd['path'] as String);
     ui.section('✅ Validating AI Configuration');
 
@@ -216,6 +288,11 @@ class AiCommand {
       );
     }
 
+    if (jsonMode) {
+      CliOptions.printJson(console, {'ok': passed, 'command': 'ai validate'});
+      return passed ? ExitCode.success.code : ExitCode.software.code;
+    }
+
     if (passed) {
       ui.success('AI configuration is complete.');
     } else {
@@ -225,7 +302,11 @@ class AiCommand {
     return ExitCode.success.code;
   }
 
-  Future<int> _runDoctor(CliUi ui, ArgResults cmd) async {
+  Future<int> _runDoctor(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     final targetDir = Directory(cmd['path'] as String);
     ui.section('🏥 AI Configuration Doctor');
 
@@ -303,6 +384,15 @@ class AiCommand {
       ui.success('docs/HISTORY.md found');
     } else {
       ui.info('docs/HISTORY.md not found (optional work tracking doc)');
+    }
+
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': issues == 0,
+        'command': 'ai doctor',
+        'issues': issues,
+      });
+      return issues == 0 ? ExitCode.success.code : ExitCode.software.code;
     }
 
     if (issues == 0) {

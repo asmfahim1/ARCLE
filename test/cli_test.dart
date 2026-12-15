@@ -99,5 +99,39 @@ void main() {
       expect(code, ExitCode.success.code);
       expect(console.lines.join('\n'), contains('localization'));
     });
+
+    test(
+      'unknown command with --json emits JSON error and suggestion',
+      () async {
+        final console = _BufferConsole();
+        final code = await Cli(console: console).run(['verfy', '--json']);
+        expect(code, ExitCode.usage.code);
+        final parsed = jsonDecode(console.lines.single) as Map<String, dynamic>;
+        expect(parsed['ok'], isFalse);
+        expect(parsed['error'], contains('Unknown command: verfy'));
+        expect(parsed['suggestion'], 'verify');
+      },
+    );
+
+    test('--help --json and global --no-interactive work cleanly', () async {
+      final helpConsole = _BufferConsole();
+      final helpCode = await Cli(
+        console: helpConsole,
+      ).run(['--help', '--json']);
+      expect(helpCode, ExitCode.success.code);
+      final helpJson =
+          jsonDecode(helpConsole.lines.single) as Map<String, dynamic>;
+      expect(helpJson['ok'], isTrue);
+      expect(helpJson['command'], 'help');
+
+      final verConsole = _BufferConsole();
+      final verCode = await Cli(
+        console: verConsole,
+      ).run(['--no-interactive', '--version', '--json']);
+      expect(verCode, ExitCode.success.code);
+      final verJson =
+          jsonDecode(verConsole.lines.single) as Map<String, dynamic>;
+      expect(verJson['version'], arcleVersion);
+    });
   });
 }

@@ -272,5 +272,151 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     });
+
+    test(
+      'prunes BLoC injection.config.dart registrations when deleting a feature',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_del_inj_');
+        try {
+          _seedProject(tempDir, StateManagement.bloc);
+          Directory(
+            '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}features${Platform.pathSeparator}orders',
+          ).createSync(recursive: true);
+          final injFile = File(
+            '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core${Platform.pathSeparator}di${Platform.pathSeparator}injection.config.dart',
+          )..parent.createSync(recursive: true);
+          injFile.writeAsStringSync('''
+import 'package:get_it/get_it.dart' as _i1;
+import 'package:injectable/injectable.dart' as _i2;
+import 'package:test_app/features/orders/data/source/orders_local_source.dart' as _i3;
+import 'package:test_app/features/orders/domain/repository/orders_repository.dart' as _i4;
+import 'package:test_app/features/demo/domain/usecases/login_usecase.dart' as _i5;
+
+extension GetItInjectableX on _i1.GetIt {
+  _i1.GetIt init() {
+    final gh = _i2.GetItHelper(this);
+    gh.factory<_i3.OrdersLocalSource>(() => _i3.OrdersLocalSource(gh()));
+    gh.lazySingleton<_i4.OrdersRepository>(() => OrdersRepositoryImpl());
+    gh.factory<_i5.LoginUseCase>(() => _i5.LoginUseCase(gh()));
+    return this;
+  }
+}
+''');
+
+          final console = _BufferConsole();
+          final cmd = DeleteCommand.parser().parse([
+            'feature',
+            'orders',
+            '--path',
+            tempDir.path,
+            '--force',
+            '--no-interactive',
+            '--json',
+          ]);
+          final code = await DeleteCommand(
+            console,
+            processRunner: _NoOpProcessRunner(),
+          ).run(cmd);
+          expect(code, ExitCode.success.code);
+          final updated = injFile.readAsStringSync();
+          expect(updated, isNot(contains('features/orders')));
+          expect(updated, isNot(contains('OrdersLocalSource')));
+          expect(updated, isNot(contains('OrdersRepository')));
+          expect(updated, contains('LoginUseCase'));
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
+
+    test(
+      'delete locale supports --dry-run, --no-interactive guard, and --json',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_del_loc_');
+        try {
+          _seedProject(tempDir, StateManagement.riverpod);
+          final frFile = File(
+            '${tempDir.path}${Platform.pathSeparator}assets${Platform.pathSeparator}langs${Platform.pathSeparator}fr.json',
+          )..createSync(recursive: true);
+          frFile.writeAsStringSync('{"hello":"Bonjour"}');
+          File(
+              '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core${Platform.pathSeparator}localization${Platform.pathSeparator}app_strings.dart',
+            )
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(
+              LocalizationTemplates.initialAppStrings(
+                StateManagement.riverpod,
+                'fr',
+                'FR',
+              ),
+            );
+
+          // Dry run leaves files intact and returns structured JSON.
+          final dryConsole = _BufferConsole();
+          final dryCode =
+              await DeleteCommand(
+                dryConsole,
+                processRunner: _NoOpProcessRunner(),
+              ).run(
+                DeleteCommand.parser().parse([
+                  'locale',
+                  'fr',
+                  '--path',
+                  tempDir.path,
+                  '--dry-run',
+                  '--json',
+                ]),
+              );
+          expect(dryCode, ExitCode.success.code);
+          final dryJson =
+              jsonDecode(dryConsole.lines.single) as Map<String, dynamic>;
+          expect(dryJson['dryRun'], isTrue);
+          expect(frFile.existsSync(), isTrue);
+
+          // Non-interactive without --force rejects cleanly.
+          final guardConsole = _BufferConsole();
+          final guardCode =
+              await DeleteCommand(
+                guardConsole,
+                processRunner: _NoOpProcessRunner(),
+              ).run(
+                DeleteCommand.parser().parse([
+                  'locale',
+                  'fr',
+                  '--path',
+                  tempDir.path,
+                  '--no-interactive',
+                  '--json',
+                ]),
+              );
+          expect(guardCode, ExitCode.usage.code);
+
+          // Real deletion with --force --json emits valid JSON.
+          final delConsole = _BufferConsole();
+          final delCode =
+              await DeleteCommand(
+                delConsole,
+                processRunner: _NoOpProcessRunner(),
+              ).run(
+                DeleteCommand.parser().parse([
+                  'locale',
+                  'fr',
+                  '--path',
+                  tempDir.path,
+                  '--force',
+                  '--json',
+                ]),
+              );
+          expect(delCode, ExitCode.success.code);
+          final delJson =
+              jsonDecode(delConsole.lines.single) as Map<String, dynamic>;
+          expect(delJson['ok'], isTrue);
+          expect(delJson['deleted'], isTrue);
+          expect(frFile.existsSync(), isFalse);
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }

@@ -141,9 +141,48 @@ class DartImportNormalizer {
     return content.replaceAll(pattern, '').replaceAll(RegExp(r'^\n+'), '');
   }
 
+  /// Removes `features/<snake>/` imports and injectable registration calls from
+  /// `lib/core/di/injection.config.dart`.
+  static String removeBlocInjectionFeatureRegistrations(
+    String content,
+    String snake,
+    String className,
+  ) {
+    final aliasPattern = RegExp(
+      '''^[ \\t]*import\\s+['"][^'"]*features/${RegExp.escape(snake)}/[^'"]*['"]\\s+as\\s+(_i\\d+)\\s*;''',
+      multiLine: true,
+    );
+    final aliases = aliasPattern
+        .allMatches(content)
+        .map((m) => m.group(1)!)
+        .toSet();
+
+    var updated = removeFeatureDirectives(content, snake);
+
+    final escapedClass = RegExp.escape(className);
+    final classAlternation =
+        '$escapedClass(?:LocalSource|RemoteSource|RepositoryImpl|Repository|UseCase|Bloc)';
+    final targets = <String>[
+      for (final alias in aliases) '${RegExp.escape(alias)}\\.',
+      '\\b$classAlternation\\b',
+    ];
+    if (targets.isNotEmpty) {
+      final regPattern = RegExp(
+        '(?:gh\\.)?(?:factory|lazySingleton|singleton|singletonAsync|registerFactory|registerLazySingleton|registerSingleton|registerSingletonAsync)<[^>]*?(?:${targets.join('|')})[^>]*>\\s*\\(',
+      );
+      updated = removeBalancedCall(updated, regPattern, consumeSemicolon: true);
+    }
+
+    return updated;
+  }
+
   /// Removes a parenthesized call (such as `GetPage(...)` or `BlocProvider<X>(...)`)
-  /// matching [startPattern] up to its balanced closing `)` and optional `,`.
-  static String removeBalancedCall(String content, RegExp startPattern) {
+  /// matching [startPattern] up to its balanced closing `)` and optional `,` or `;`.
+  static String removeBalancedCall(
+    String content,
+    RegExp startPattern, {
+    bool consumeSemicolon = false,
+  }) {
     var updated = content;
     while (true) {
       final match = startPattern.firstMatch(updated);
@@ -170,6 +209,10 @@ class DartImportNormalizer {
         end++;
       }
       if (end < updated.length && updated[end] == ',') {
+        end++;
+      } else if (consumeSemicolon &&
+          end < updated.length &&
+          updated[end] == ';') {
         end++;
       }
       var lineStart = match.start;

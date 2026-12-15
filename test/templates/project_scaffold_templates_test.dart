@@ -264,6 +264,29 @@ dependencies {
             common.containsKey('lib/core/services/pref_manager.dart'),
             isFalse,
           );
+          expect(
+            common['lib/core/services/secure_storage_service.dart'],
+            contains('recoveredFromError'),
+          );
+          expect(
+            common['lib/core/services/session_manager.dart'],
+            contains('_expiryDispatched'),
+          );
+          expect(
+            common['lib/core/route_handler/app_navigator.dart'],
+            contains('_normalizePath'),
+          );
+          expect(
+            common['lib/core/route_handler/app_router.dart'],
+            contains('authGuard'),
+          );
+          expect(
+            FeatureTemplates.files(
+              state,
+              'orders',
+            )['lib/features/orders/data/repository/orders_repository_impl.dart'],
+            contains('_extractRawList'),
+          );
         }
       },
     );

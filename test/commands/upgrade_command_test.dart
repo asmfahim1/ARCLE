@@ -127,5 +127,68 @@ dependencies:
         }
       },
     );
+
+    test(
+      '--upgrade-core adds missing flutter_secure_storage on legacy apps and stays idempotent',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arcle_up_leg_');
+        try {
+          File(
+            '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+          ).writeAsStringSync('''
+name: legacy_up_app
+version: 1.0.0+1
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.2
+''');
+          final c1 = _QuietConsole();
+          final cmd1 = UpgradeCommand.parser().parse([
+            '--path',
+            tempDir.path,
+            '--state',
+            'riverpod',
+            '--upgrade-core',
+            '--no-interactive',
+            '--json',
+          ]);
+          final code1 = await UpgradeCommand(c1).run(cmd1);
+          expect(code1, ExitCode.success.code);
+          final json1 = jsonDecode(c1.lines.single) as Map<String, dynamic>;
+          final core1 = json1['coreUpgrade'] as Map<String, dynamic>;
+          expect(core1['pubspecUpdated'], isTrue);
+          expect(
+            File(
+              '${tempDir.path}${Platform.pathSeparator}pubspec.yaml',
+            ).readAsStringSync(),
+            contains('flutter_secure_storage: ^10.0.0'),
+          );
+
+          // Second immediate --upgrade-core should report zero updated/created files.
+          final c2 = _QuietConsole();
+          final code2 = await UpgradeCommand(c2).run(
+            UpgradeCommand.parser().parse([
+              '--path',
+              tempDir.path,
+              '--state',
+              'riverpod',
+              '--upgrade-core',
+              '--no-interactive',
+              '--json',
+            ]),
+          );
+          expect(code2, ExitCode.success.code);
+          final json2 = jsonDecode(c2.lines.single) as Map<String, dynamic>;
+          final core2 = json2['coreUpgrade'] as Map<String, dynamic>;
+          expect(core2['created'], isEmpty);
+          expect(core2['updated'], isEmpty);
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }

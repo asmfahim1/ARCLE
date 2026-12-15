@@ -201,12 +201,21 @@ class AppNavigator {
     Get.back<T>(result: result);
   }
 
+  static String _normalizePath(String? route) {
+    if (route == null || route.isEmpty) return '';
+    final uri = Uri.tryParse(route);
+    return (uri == null || uri.path.isEmpty) ? route : uri.path;
+  }
+
   static void popUntil(String route, {BuildContext? context}) {
+    final targetPath = _normalizePath(route);
+    bool matches(Route<dynamic> current) =>
+        RouteData.fromSettings(current.settings).path == targetPath;
     if (context != null) {
-      Navigator.popUntil(context, ModalRoute.withName(route));
+      Navigator.popUntil(context, matches);
       return;
     }
-    Get.until((current) => current.settings.name == route);
+    Get.until(matches);
   }
 
   static Future<void> toLogin({BuildContext? context, Object? arguments}) =>
@@ -327,9 +336,18 @@ class AppNavigator {
     }
   }
 
+  static String _normalizePath(String? route) {
+    if (route == null || route.isEmpty) return '';
+    final uri = Uri.tryParse(route);
+    return (uri == null || uri.path.isEmpty) ? route : uri.path;
+  }
+
   static void popUntil(String route, {BuildContext? context}) {
     final state = _resolveState(context);
-    state?.popUntil((current) => current.settings.name == route);
+    final targetPath = _normalizePath(route);
+    state?.popUntil(
+      (current) => RouteData.fromSettings(current.settings).path == targetPath,
+    );
   }
 
   static Future<void> toLogin({BuildContext? context, Object? arguments}) =>
@@ -461,7 +479,28 @@ import 'app_navigator.dart';
 import 'app_routes.dart';
 // arcle:feature_imports
 
+class _AuthGuardMiddleware extends GetMiddleware {
+  _AuthGuardMiddleware();
+
+  @override
+  RouteSettings? redirect(String? route) {
+    final guard = AppRouter.authGuard;
+    if (guard == null) return null;
+    if (AppRoutes.isProtected(route) && !guard()) {
+      return const RouteSettings(name: AppRoutes.login);
+    }
+    return null;
+  }
+}
+
 class AppRouter {
+  /// Optional global route guard returning `true` when access is allowed.
+  /// Leave `null` for unrestricted demo navigation, or wire it to your
+  /// repository/session check during app initialization.
+  static bool Function()? authGuard;
+
+  static final GetMiddleware guardMiddleware = _AuthGuardMiddleware();
+
   static final pages = <GetPage>[
     GetPage(
       name: AppRoutes.splash,
@@ -477,8 +516,13 @@ class AppRouter {
       name: AppRoutes.users,
       page: () => const UsersListScreen(),
       binding: DemoBinding(),
+      middlewares: [guardMiddleware],
     ),
-    GetPage(name: AppRoutes.settings, page: () => const SettingsScreen()),
+    GetPage(
+      name: AppRoutes.settings,
+      page: () => const SettingsScreen(),
+      middlewares: [guardMiddleware],
+    ),
     // arcle:feature_pages
   ];
 

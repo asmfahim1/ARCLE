@@ -55,6 +55,11 @@ class DeleteCommand {
         abbr: 'i',
         help: 'Prompt for missing values / confirmation',
         defaultsTo: true,
+      )
+      ..addFlag(
+        'skip-codegen',
+        help: 'Skip automatic build_runner DI regeneration on BLoC projects',
+        negatable: false,
       );
     return CliOptions.addOutputFlags(p, dryRun: true);
   }
@@ -69,9 +74,18 @@ class DeleteCommand {
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true || cmd.command == null) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'delete',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
@@ -83,40 +97,73 @@ class DeleteCommand {
       case 'feat':
         return _runDeleteFeature(cmd.command!);
       default:
-        ui.error('Unknown delete subcommand: ${cmd.command!.name}');
-        console.line(_usage());
+        final msg = 'Unknown delete subcommand: ${cmd.command!.name}';
+        if (jsonMode) {
+          CliOptions.printJson(console, {'ok': false, 'error': msg});
+        } else {
+          ui.error(msg);
+          console.line(_usage());
+        }
         return ExitCode.usage.code;
     }
+  }
+
+  int _fail(bool jsonMode, CliUi ui, String message, int exitCode) {
+    if (jsonMode) {
+      CliOptions.printJson(console, {'ok': false, 'error': message});
+    } else {
+      ui.error(message);
+    }
+    return exitCode;
   }
 
   // ─── Delete locale ────────────────────────────────────────────────────────
 
   Future<int> _runDeleteLocale(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final dryRun = CliOptions.readBool(cmd, 'dry-run');
+    final force = CliOptions.readBool(cmd, 'force');
+    final interactive = CliOptions.readBool(cmd, 'interactive');
     final ui = CliUi(console);
     final langCode = cmd.rest.isNotEmpty
         ? cmd.rest.first.trim().toLowerCase()
         : null;
 
     if (langCode == null || langCode.isEmpty) {
-      ui.error('Missing locale code.');
-      ui.info('Usage: arcle delete locale <code>  (e.g. en, bn, my)');
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error('Missing locale code.');
+        ui.info('Usage: arcle delete locale <code>  (e.g. en, bn, my)');
+        return ExitCode.usage.code;
+      }
+      return _fail(
+        jsonMode,
+        ui,
+        'Missing locale code. Usage: arcle delete locale <code>',
+        ExitCode.usage.code,
+      );
     }
 
     if (!RegExp(r'^[a-z]{2,3}$').hasMatch(langCode)) {
-      ui.error('Invalid locale code "$langCode".');
-      return ExitCode.usage.code;
+      return _fail(
+        jsonMode,
+        ui,
+        'Invalid locale code "$langCode".',
+        ExitCode.usage.code,
+      );
     }
 
     final targetDir = Directory(cmd['path'] as String);
     if (!targetDir.existsSync()) {
-      ui.error('Project directory does not exist: ${targetDir.path}');
-      return ExitCode.software.code;
+      return _fail(
+        jsonMode,
+        ui,
+        'Project directory does not exist: ${targetDir.path}',
+        ExitCode.software.code,
+      );
     }
 
     final config = ArcleConfig.readFrom(targetDir);
     final stateInput = cmd['state'] as String?;
-    final force = cmd['force'] as bool;
 
     StateManagement? state;
     if (stateInput != null && stateInput.trim().isNotEmpty) {
@@ -127,12 +174,18 @@ class DeleteCommand {
         'Detected state management from ${ArcleConfig.filename}: ${state.label}.',
       );
     } else {
-      state = StatePicker(console).resolve(null, interactive: true);
+      state = StatePicker(
+        console,
+      ).resolve(null, interactive: interactive && !jsonMode);
     }
 
     if (state == null) {
-      ui.error('No state management selected. Use --state bloc|getx|riverpod.');
-      return ExitCode.usage.code;
+      return _fail(
+        jsonMode,
+        ui,
+        'No state management selected. Use --state bloc|getx|riverpod.',
+        ExitCode.usage.code,
+      );
     }
 
     final country = LocalizationTemplates.countryCode(langCode);
@@ -142,15 +195,66 @@ class DeleteCommand {
     );
 
     if (!jsonFile.existsSync() && !appStringsFile.existsSync()) {
-      ui.info('Locale "$langCode" is not present in this project.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'delete locale',
+          'locale': langCode,
+          'deleted': false,
+          'dryRun': dryRun,
+        });
+      } else {
+        ui.info('Locale "$langCode" is not present in this project.');
+      }
       return ExitCode.success.code;
     }
 
-    ui.section('Delete Locale');
-    ui.step('PATH    ', targetDir.path);
-    ui.step('LOCALE  ', '$langCode  →  ${langCode}_$country');
+    final planned = <String>[
+      if (jsonFile.existsSync()) 'assets/langs/$langCode.json',
+      if (appStringsFile.existsSync()) 'lib/core/localization/app_strings.dart',
+      if (state == StateManagement.getx &&
+          File(
+            _join(
+              targetDir.path,
+              'lib/core/localization/getx_localization.dart',
+            ),
+          ).existsSync())
+        'lib/core/localization/getx_localization.dart',
+    ];
+
+    if (dryRun) {
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'delete locale',
+          'locale': langCode,
+          'state': state.label,
+          'dryRun': true,
+          'wouldModify': planned,
+        });
+      } else {
+        ui.section('Delete Locale (Dry Run)');
+        ui.step('PATH    ', targetDir.path);
+        ui.step('LOCALE  ', '$langCode  →  ${langCode}_$country');
+        for (final path in planned) {
+          ui.raw('    - $path (dry-run)');
+        }
+      }
+      return ExitCode.success.code;
+    }
 
     if (!force) {
+      if (!interactive || jsonMode) {
+        return _fail(
+          jsonMode,
+          ui,
+          'Pass --force to delete a locale non-interactively.',
+          ExitCode.usage.code,
+        );
+      }
+      ui.section('Delete Locale');
+      ui.step('PATH    ', targetDir.path);
+      ui.step('LOCALE  ', '$langCode  →  ${langCode}_$country');
       final answer = console.prompt(
         'Remove locale "$langCode" from the project? [y/N]: ',
       );
@@ -158,11 +262,17 @@ class DeleteCommand {
         ui.info('Cancelled.');
         return ExitCode.success.code;
       }
+    } else {
+      ui.section('Delete Locale');
+      ui.step('PATH    ', targetDir.path);
+      ui.step('LOCALE  ', '$langCode  →  ${langCode}_$country');
     }
 
     // 1. Remove JSON file
+    var jsonRemoved = false;
     if (jsonFile.existsSync()) {
       jsonFile.deleteSync();
+      jsonRemoved = true;
       ui.raw(
         '    ${console.color('-', ConsoleColor.red)} assets/langs/$langCode.json',
       );
@@ -171,6 +281,7 @@ class DeleteCommand {
     }
 
     // 2. Update app_strings.dart
+    var appStringsUpdated = false;
     if (appStringsFile.existsSync()) {
       var content = appStringsFile.readAsStringSync();
       if (content.contains("Locale('$langCode',")) {
@@ -179,11 +290,13 @@ class DeleteCommand {
           content = _updateIsSupported(content, langCode, add: false);
         }
         appStringsFile.writeAsStringSync(content);
+        appStringsUpdated = true;
         ui.itemUpdated('lib/core/localization/app_strings.dart');
       }
     }
 
     // 3. Update getx_localization.dart
+    var getxUpdated = false;
     if (state == StateManagement.getx) {
       final getxFile = File(
         _join(targetDir.path, 'lib/core/localization/getx_localization.dart'),
@@ -193,23 +306,39 @@ class DeleteCommand {
         final updated = _removeGetxLocaleSection(original, langCode, country);
         if (updated != original) {
           getxFile.writeAsStringSync(updated);
+          getxUpdated = true;
           ui.itemUpdated('lib/core/localization/getx_localization.dart');
         }
       }
     }
 
     // 4. If assets/langs/ is now empty, remove pubspec entry
+    var pubspecUpdated = false;
     final langsDir = Directory(_join(targetDir.path, 'assets/langs'));
     if (langsDir.existsSync()) {
       final remaining = langsDir.listSync().whereType<File>().where(
         (f) => f.path.endsWith('.json'),
       );
       if (remaining.isEmpty) {
-        _removeLangsAsset(targetDir, ui);
+        pubspecUpdated = _removeLangsAsset(targetDir, ui);
       }
     }
 
-    ui.success('Locale "$langCode" removed.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'delete locale',
+        'locale': langCode,
+        'state': state.label,
+        'deleted': jsonRemoved || appStringsUpdated || getxUpdated,
+        'jsonRemoved': jsonRemoved,
+        'appStringsUpdated': appStringsUpdated,
+        'getxUpdated': getxUpdated,
+        'pubspecUpdated': pubspecUpdated,
+      });
+    } else {
+      ui.success('Locale "$langCode" removed.');
+    }
     return ExitCode.success.code;
   }
 
@@ -385,6 +514,59 @@ class DeleteCommand {
         stdout: ui.log,
         stderr: ui.logError,
       ).removeFeatureBlocProvider(targetDir, snake);
+
+      final injectionConfig = File(
+        _join(targetDir.path, 'lib/core/di/injection.config.dart'),
+      );
+      if (injectionConfig.existsSync()) {
+        final original = injectionConfig.readAsStringSync();
+        final className = StringHelpers.pascalCase(snake);
+        final pruned =
+            DartImportNormalizer.removeBlocInjectionFeatureRegistrations(
+              original,
+              snake,
+              className,
+            );
+        if (pruned != original) {
+          injectionConfig.writeAsStringSync(pruned);
+          ui.itemUpdated('lib/core/di/injection.config.dart');
+        }
+      }
+
+      if (!CliOptions.readBool(cmd, 'skip-codegen')) {
+        final pkgConfig = File(
+          _join(targetDir.path, '.dart_tool/package_config.json'),
+        );
+        final pubspec = File(_join(targetDir.path, 'pubspec.yaml'));
+        if (pkgConfig.existsSync() &&
+            pubspec.existsSync() &&
+            pubspec.readAsStringSync().contains('build_runner')) {
+          ui.step('CODEGEN ', 'Regenerating BLoC DI (build_runner)...');
+          try {
+            final res = await _processRunner.run(
+              'dart',
+              const [
+                'run',
+                'build_runner',
+                'build',
+                '--force-jit',
+                '--delete-conflicting-outputs',
+              ],
+              workingDirectory: targetDir.path,
+              runInShell: true,
+            );
+            if (res.exitCode != 0) {
+              ui.warn(
+                'build_runner returned exit ${res.exitCode}; pruned injection.config.dart statically.',
+              );
+            }
+          } catch (_) {
+            ui.warn(
+              'Could not execute build_runner; pruned injection.config.dart statically.',
+            );
+          }
+        }
+      }
     } else if (state == StateManagement.riverpod) {
       RiverpodProvidersUpdater(
         stdout: ui.log,
@@ -506,16 +688,18 @@ class DeleteCommand {
 
   // ─── pubspec helper ───────────────────────────────────────────────────────
 
-  void _removeLangsAsset(Directory targetDir, CliUi ui) {
+  bool _removeLangsAsset(Directory targetDir, CliUi ui) {
     final pubspecFile = File(_join(targetDir.path, 'pubspec.yaml'));
-    if (!pubspecFile.existsSync()) return;
+    if (!pubspecFile.existsSync()) return false;
 
     final original = pubspecFile.readAsStringSync();
     final updated = PubspecEditor.removeAsset(original, 'assets/langs/');
     if (updated != original) {
       pubspecFile.writeAsStringSync(updated);
       ui.itemUpdated('pubspec.yaml (removed assets/langs/ entry)');
+      return true;
     }
+    return false;
   }
 
   // ─── path helpers ─────────────────────────────────────────────────────────

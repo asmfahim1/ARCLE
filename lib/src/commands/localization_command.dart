@@ -7,6 +7,7 @@ import '../state_management.dart';
 import '../templates/core/localization_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 import '../utils/pubspec_editor.dart';
 import '../utils/state_picker.dart';
@@ -35,7 +36,14 @@ class LocalizationCommand {
         abbr: 'f',
         help: 'Overwrite existing localization files',
         negatable: false,
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        help: 'Prompt for missing state management selection',
+        defaultsTo: true,
       );
+    CliOptions.addOutputFlags(addParser);
 
     final removeParser = ArgParser()
       ..addOption(
@@ -49,18 +57,35 @@ class LocalizationCommand {
         abbr: 'f',
         help: 'Skip confirmation prompt',
         negatable: false,
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        help: 'Prompt for confirmation when not using --force',
+        defaultsTo: true,
       );
+    CliOptions.addOutputFlags(removeParser);
 
-    return ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
+    final root = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    CliOptions.addOutputFlags(root);
+    return root
       ..addCommand('add', addParser)
       ..addCommand('remove', removeParser);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true || cmd.command == null) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'localization',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
@@ -70,22 +95,35 @@ class LocalizationCommand {
       case 'remove':
         return _runRemove(cmd.command!);
       default:
-        ui.error('Unknown localization subcommand: ${cmd.command!.name}');
-        console.line(_usage());
-        return ExitCode.usage.code;
+        return CliOptions.fail(
+          console,
+          jsonMode: jsonMode,
+          command: 'localization',
+          message: 'Unknown localization subcommand: ${cmd.command!.name}',
+          exitCode: ExitCode.usage.code,
+          onTextError: ui.error,
+        );
     }
   }
 
   // ─── Add ─────────────────────────────────────────────────────────────────
 
   Future<int> _runAdd(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final interactive = CliOptions.readBool(cmd, 'interactive');
     final ui = CliUi(console);
     final targetDir = Directory(cmd['path'] as String);
     final force = cmd['force'] as bool;
 
     if (!targetDir.existsSync()) {
-      ui.error('Project directory does not exist: ${targetDir.path}');
-      return ExitCode.software.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'localization add',
+        message: 'Project directory does not exist: ${targetDir.path}',
+        exitCode: ExitCode.software.code,
+        onTextError: ui.error,
+      );
     }
 
     final config = ArcleConfig.readFrom(targetDir);
@@ -100,13 +138,21 @@ class LocalizationCommand {
         'Detected state management from ${ArcleConfig.filename}: ${state.label}.',
       );
     } else {
-      state = StatePicker(console).resolve(null, interactive: true);
+      state = StatePicker(
+        console,
+      ).resolve(null, interactive: interactive && !jsonMode);
     }
 
     if (state == null) {
-      ui.error('No state management selected.');
-      ui.info('Run with --state bloc|getx|riverpod to be explicit.');
-      return ExitCode.usage.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'localization add',
+        message:
+            'No state management selected. Run with --state bloc|getx|riverpod.',
+        exitCode: ExitCode.usage.code,
+        onTextError: ui.error,
+      );
     }
 
     ui.section('Add Localization');
@@ -117,7 +163,16 @@ class LocalizationCommand {
       _join(targetDir.path, 'lib/core/localization/app_strings.dart'),
     );
     if (appStringsFile.existsSync() && !force) {
-      ui.warn('Localization already exists. Use --force to overwrite.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'localization add',
+          'state': state.label,
+          'created': false,
+        });
+      } else {
+        ui.warn('Localization already exists. Use --force to overwrite.');
+      }
       return ExitCode.success.code;
     }
 
@@ -125,10 +180,19 @@ class LocalizationCommand {
     _createDartFiles(targetDir, state, ui, force);
     _updatePubspec(targetDir, ui);
 
-    ui.success('Localization added successfully.');
-    ui.info(
-      'Register AppLocalizations.delegate in your MaterialApp localizationsDelegates.',
-    );
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'localization add',
+        'state': state.label,
+        'created': true,
+      });
+    } else {
+      ui.success('Localization added successfully.');
+      ui.info(
+        'Register AppLocalizations.delegate in your MaterialApp localizationsDelegates.',
+      );
+    }
 
     return ExitCode.success.code;
   }
@@ -232,13 +296,21 @@ class LocalizationCommand {
   // ─── Remove ──────────────────────────────────────────────────────────────
 
   Future<int> _runRemove(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final interactive = CliOptions.readBool(cmd, 'interactive');
     final ui = CliUi(console);
     final targetDir = Directory(cmd['path'] as String);
     final force = cmd['force'] as bool;
 
     if (!targetDir.existsSync()) {
-      ui.error('Project directory does not exist: ${targetDir.path}');
-      return ExitCode.software.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'localization remove',
+        message: 'Project directory does not exist: ${targetDir.path}',
+        exitCode: ExitCode.software.code,
+        onTextError: ui.error,
+      );
     }
 
     ui.section('Remove Localization');
@@ -248,11 +320,29 @@ class LocalizationCommand {
     final langsDir = Directory(_join(targetDir.path, 'assets/langs'));
 
     if (!locDir.existsSync() && !langsDir.existsSync()) {
-      ui.info('No localization found in this project.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'localization remove',
+          'removed': false,
+        });
+      } else {
+        ui.info('No localization found in this project.');
+      }
       return ExitCode.success.code;
     }
 
     if (!force) {
+      if (!interactive || jsonMode) {
+        return CliOptions.fail(
+          console,
+          jsonMode: jsonMode,
+          command: 'localization remove',
+          message: 'Pass --force to remove localization non-interactively.',
+          exitCode: ExitCode.usage.code,
+          onTextError: ui.error,
+        );
+      }
       final answer = console.prompt(
         'Remove all localization files and asset entries? [y/N]: ',
       );
@@ -276,7 +366,15 @@ class LocalizationCommand {
 
     _removeLangsAsset(targetDir, ui);
 
-    ui.success('Localization removed.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'localization remove',
+        'removed': true,
+      });
+    } else {
+      ui.success('Localization removed.');
+    }
     return ExitCode.success.code;
   }
 

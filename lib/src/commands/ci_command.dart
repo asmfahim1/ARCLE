@@ -6,6 +6,7 @@ import 'package:io/io.dart';
 import '../templates/ci/github_actions_templates.dart';
 import '../templates/ci/gitlab_ci_templates.dart';
 import '../ui/cli_ui.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
 
 /// Handles `arcle ci add|remove|list` — generates CI/CD pipeline configs
@@ -52,6 +53,7 @@ class CiCommand {
         help: 'Overwrite an existing pipeline file',
         negatable: false,
       );
+    CliOptions.addOutputFlags(addParser);
 
     final removeParser = ArgParser()
       ..addOption(
@@ -65,7 +67,14 @@ class CiCommand {
         abbr: 'f',
         help: 'Skip confirmation prompt',
         negatable: false,
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        help: 'Prompt for confirmation when not using --force',
+        defaultsTo: true,
       );
+    CliOptions.addOutputFlags(removeParser);
 
     final listParser = ArgParser()
       ..addOption(
@@ -74,18 +83,29 @@ class CiCommand {
         help: 'Directory of a Flutter project',
         defaultsTo: Directory.current.path,
       );
+    CliOptions.addOutputFlags(listParser);
 
-    return ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
+    final root = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    CliOptions.addOutputFlags(root);
+    return root
       ..addCommand('add', addParser)
       ..addCommand('remove', removeParser)
       ..addCommand('list', listParser);
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true || cmd.command == null) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'ci',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
@@ -97,37 +117,63 @@ class CiCommand {
       case 'list':
         return _runList(cmd.command!);
       default:
-        ui.error('Unknown ci subcommand: ${cmd.command!.name}');
-        console.line(_usage());
-        return ExitCode.usage.code;
+        return CliOptions.fail(
+          console,
+          jsonMode: jsonMode,
+          command: 'ci',
+          message: 'Unknown ci subcommand: ${cmd.command!.name}',
+          exitCode: ExitCode.usage.code,
+          onTextError: ui.error,
+        );
     }
   }
 
   // ─── Add ─────────────────────────────────────────────────────────────────
 
   Future<int> _runAdd(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     final provider = cmd.rest.isNotEmpty
         ? cmd.rest.first.trim().toLowerCase()
         : null;
 
     if (provider == null || provider.isEmpty) {
-      ui.error('Missing CI provider.');
-      ui.info('Usage: arcle ci add <github|gitlab>');
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error('Missing CI provider.');
+        ui.info('Usage: arcle ci add <github|gitlab>');
+        return ExitCode.usage.code;
+      }
+      return CliOptions.fail(
+        console,
+        jsonMode: true,
+        command: 'ci add',
+        message: 'Missing CI provider. Usage: arcle ci add <github|gitlab>',
+        exitCode: ExitCode.usage.code,
+      );
     }
 
     if (!_providers.contains(provider)) {
-      ui.error(
-        'Unknown CI provider "$provider". Supported: ${_providers.join(', ')}.',
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'ci add',
+        message:
+            'Unknown CI provider "$provider". Supported: ${_providers.join(', ')}.',
+        exitCode: ExitCode.usage.code,
+        onTextError: ui.error,
       );
-      return ExitCode.usage.code;
     }
 
     final targetDir = Directory(cmd['path'] as String);
     if (!targetDir.existsSync()) {
-      ui.error('Project directory does not exist: ${targetDir.path}');
-      return ExitCode.software.code;
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'ci add',
+        message: 'Project directory does not exist: ${targetDir.path}',
+        exitCode: ExitCode.software.code,
+        onTextError: ui.error,
+      );
     }
 
     final branch = cmd['branch'] as String;
@@ -152,7 +198,17 @@ class CiCommand {
     final file = File(_join(targetDir.path, relativePath));
 
     if (file.existsSync() && !force) {
-      ui.warn('$relativePath already exists. Use --force to overwrite.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'ci add',
+          'provider': provider,
+          'path': relativePath,
+          'created': false,
+        });
+      } else {
+        ui.warn('$relativePath already exists. Use --force to overwrite.');
+      }
       return ExitCode.success.code;
     }
 
@@ -174,32 +230,58 @@ class CiCommand {
     file.writeAsStringSync(content);
     ui.itemCreated(relativePath);
 
-    ui.success('CI/CD pipeline added for $provider.');
-    ui.info(
-      'Commit and push $relativePath — $provider will pick it up automatically.',
-    );
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'ci add',
+        'provider': provider,
+        'path': relativePath,
+        'created': true,
+      });
+    } else {
+      ui.success('CI/CD pipeline added for $provider.');
+      ui.info(
+        'Commit and push $relativePath — $provider will pick it up automatically.',
+      );
+    }
     return ExitCode.success.code;
   }
 
   // ─── Remove ──────────────────────────────────────────────────────────────
 
   Future<int> _runRemove(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
+    final interactive = CliOptions.readBool(cmd, 'interactive');
     final ui = CliUi(console);
     final provider = cmd.rest.isNotEmpty
         ? cmd.rest.first.trim().toLowerCase()
         : null;
 
     if (provider == null || provider.isEmpty) {
-      ui.error('Missing CI provider.');
-      ui.info('Usage: arcle ci remove <github|gitlab>');
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error('Missing CI provider.');
+        ui.info('Usage: arcle ci remove <github|gitlab>');
+        return ExitCode.usage.code;
+      }
+      return CliOptions.fail(
+        console,
+        jsonMode: true,
+        command: 'ci remove',
+        message: 'Missing CI provider. Usage: arcle ci remove <github|gitlab>',
+        exitCode: ExitCode.usage.code,
+      );
     }
 
     if (!_providers.contains(provider)) {
-      ui.error(
-        'Unknown CI provider "$provider". Supported: ${_providers.join(', ')}.',
+      return CliOptions.fail(
+        console,
+        jsonMode: jsonMode,
+        command: 'ci remove',
+        message:
+            'Unknown CI provider "$provider". Supported: ${_providers.join(', ')}.',
+        exitCode: ExitCode.usage.code,
+        onTextError: ui.error,
       );
-      return ExitCode.usage.code;
     }
 
     final targetDir = Directory(cmd['path'] as String);
@@ -208,11 +290,31 @@ class CiCommand {
     final file = File(_join(targetDir.path, relativePath));
 
     if (!file.existsSync()) {
-      ui.info('No $provider pipeline found at $relativePath.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'ci remove',
+          'provider': provider,
+          'path': relativePath,
+          'removed': false,
+        });
+      } else {
+        ui.info('No $provider pipeline found at $relativePath.');
+      }
       return ExitCode.success.code;
     }
 
     if (!force) {
+      if (!interactive || jsonMode) {
+        return CliOptions.fail(
+          console,
+          jsonMode: jsonMode,
+          command: 'ci remove',
+          message: 'Pass --force to remove CI pipeline non-interactively.',
+          exitCode: ExitCode.usage.code,
+          onTextError: ui.error,
+        );
+      }
       final answer = console.prompt('Remove $relativePath? [y/N]: ');
       if ((answer ?? '').trim().toLowerCase() != 'y') {
         ui.info('Cancelled.');
@@ -222,24 +324,48 @@ class CiCommand {
 
     file.deleteSync();
     ui.raw('    ${console.color('-', ConsoleColor.red)} $relativePath');
-    ui.success('$provider pipeline removed.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'ci remove',
+        'provider': provider,
+        'path': relativePath,
+        'removed': true,
+      });
+    } else {
+      ui.success('$provider pipeline removed.');
+    }
     return ExitCode.success.code;
   }
 
   // ─── List ────────────────────────────────────────────────────────────────
 
   Future<int> _runList(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     final targetDir = Directory(cmd['path'] as String);
 
     ui.section('CI/CD Pipelines');
+    final pipelines = <Map<String, Object?>>[];
     for (final provider in _providers) {
       final relativePath = _pipelinePath(provider);
       final exists = File(_join(targetDir.path, relativePath)).existsSync();
+      pipelines.add({
+        'provider': provider,
+        'path': relativePath,
+        'present': exists,
+      });
       ui.step(
         provider.toUpperCase().padRight(8),
         exists ? '$relativePath (present)' : 'not configured',
       );
+    }
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'ci list',
+        'pipelines': pipelines,
+      });
     }
     return ExitCode.success.code;
   }

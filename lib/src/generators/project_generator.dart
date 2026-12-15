@@ -183,7 +183,7 @@ class ProjectGenerator {
 
   Future<void> scaffold(Directory targetDir) async {
     ui.step('SCAFFOLD', 'Setting up clean architecture...');
-    console.line('');
+    ui.raw('');
 
     if (!targetDir.existsSync()) {
       ui.error('Target directory does not exist: ${targetDir.path}');
@@ -237,7 +237,7 @@ class ProjectGenerator {
       network: network,
     );
     ui.itemCreated(CoreTemplateManifest.relativePath);
-    console.line('');
+    ui.raw('');
     ui.success('🏗️  Architecture scaffold complete!');
   }
 
@@ -256,7 +256,7 @@ class ProjectGenerator {
 
   Future<int> scaffoldDi(Directory targetDir) async {
     ui.step('DI      ', 'Updating dependency injection files...');
-    console.line('');
+    ui.raw('');
     final packageName = _resolvePackageName(targetDir);
     var writtenCount = 0;
     final writer = FileWriter(
@@ -296,7 +296,7 @@ class ProjectGenerator {
         DiTemplates.blocInjectionConfig(network),
       );
     }
-    console.line('');
+    ui.raw('');
     ui.success('DI files updated.');
     return writtenCount;
   }

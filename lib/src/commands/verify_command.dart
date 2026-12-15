@@ -339,16 +339,50 @@ class VerifyCommand {
         ),
         _join(
           targetDir.path,
+          'build/app/outputs/flutter-apk/app-$flavor-arm64-v8a-release.apk',
+        ),
+        _join(
+          targetDir.path,
+          'build/app/outputs/flutter-apk/app-$flavor-x86_64-release.apk',
+        ),
+        _join(
+          targetDir.path,
           'build/app/outputs/apk/$flavor/release/app-$flavor-release.apk',
+        ),
+        _join(
+          targetDir.path,
+          'build/app/outputs/bundle/${flavor}Release/app-$flavor-release.aab',
         ),
       ],
       _join(targetDir.path, 'build/app/outputs/flutter-apk/app-release.apk'),
+      _join(
+        targetDir.path,
+        'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk',
+      ),
+      _join(
+        targetDir.path,
+        'build/app/outputs/flutter-apk/app-x86_64-release.apk',
+      ),
       _join(targetDir.path, 'build/app/outputs/apk/release/app-release.apk'),
       _join(targetDir.path, 'build/app/outputs/bundle/release/app-release.aab'),
     ];
     for (final path in candidates) {
       final file = File(path);
       if (file.existsSync()) return file;
+    }
+
+    final flutterApkDir = Directory(
+      _join(targetDir.path, 'build/app/outputs/flutter-apk'),
+    );
+    if (flutterApkDir.existsSync()) {
+      final matches =
+          flutterApkDir
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('-release.apk'))
+              .toList()
+            ..sort((a, b) => a.path.compareTo(b.path));
+      if (matches.isNotEmpty) return matches.first;
     }
     return null;
   }
@@ -463,6 +497,7 @@ class VerifyCommand {
     final required = <String>[
       'data/model/${name}_model.dart',
       'data/source/${name}_remote_source.dart',
+      'data/source/${name}_local_source.dart',
       'data/repository/${name}_repository_impl.dart',
       'domain/entity/${name}_entity.dart',
       'domain/repository/${name}_repository.dart',

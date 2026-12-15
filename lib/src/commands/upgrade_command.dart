@@ -161,8 +161,10 @@ class UpgradeCommand {
     // Step 5: Generate scripts/
     _generateScripts(ui, targetDir, force: force);
 
+    var pubspecReconciled = false;
     CoreUpgradeResult? coreResult;
     if (upgradeCore) {
+      pubspecReconciled = _reconcileCoreDependencies(ui, targetDir);
       coreResult = CoreTemplateManifest.upgradeCoreFiles(
         targetDir,
         state: state,
@@ -201,6 +203,7 @@ class UpgradeCommand {
         'path': targetDir.path,
         if (coreResult != null)
           'coreUpgrade': {
+            'pubspecUpdated': pubspecReconciled,
             'created': coreResult.created,
             'updated': coreResult.updated,
             'unchanged': coreResult.unchanged,
@@ -217,6 +220,39 @@ class UpgradeCommand {
     ui.raw('  • Run "arcle agent add claude" to add Claude Code support');
     ui.raw('  • Run "flutter pub get" to install any new dependencies');
     return ExitCode.success.code;
+  }
+
+  bool _reconcileCoreDependencies(CliUi ui, Directory targetDir) {
+    final pubspecFile = File(
+      '${targetDir.path}${Platform.pathSeparator}pubspec.yaml',
+    );
+    if (!pubspecFile.existsSync()) return false;
+
+    final original = pubspecFile.readAsStringSync();
+    var updated = PubspecEditor.addDependency(
+      original,
+      'flutter_secure_storage',
+      '^10.0.0',
+    );
+
+    if (RegExp(
+      r'^\s*shared_preferences\s*:',
+      multiLine: true,
+    ).hasMatch(updated)) {
+      ui.warn(
+        'Legacy shared_preferences dependency detected in pubspec.yaml; remove it once custom callers use SecureStorageService.',
+      );
+    }
+    if (RegExp(r'^\s*dartz\s*:', multiLine: true).hasMatch(updated)) {
+      ui.warn(
+        'Legacy dartz dependency detected in pubspec.yaml; remove it once remaining callers use sealed Result<T>.',
+      );
+    }
+
+    if (updated == original) return false;
+    pubspecFile.writeAsStringSync(updated);
+    ui.itemUpdated('pubspec.yaml (ensured flutter_secure_storage: ^10.0.0)');
+    return true;
   }
 
   void _upgradeSdkConstraint(CliUi ui, Directory targetDir) {

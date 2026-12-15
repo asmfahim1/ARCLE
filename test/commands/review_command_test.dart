@@ -190,5 +190,48 @@ void main() {
         }
       },
     );
+
+    test(
+      'scans custom feature files when project is not a git repository',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync(
+          'arcle_rev_nongit_',
+        );
+        try {
+          File(
+              '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}features${Platform.pathSeparator}orders${Platform.pathSeparator}presentation${Platform.pathSeparator}bloc${Platform.pathSeparator}orders_bloc.dart',
+            )
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync('class OrdersBloc {}\n');
+
+          final runner = _FakeProcessRunner((executable, args) {
+            if (executable == 'git') {
+              return ProcessResult(0, 128, '', 'not a git repository');
+            }
+            return ProcessResult(0, 0, '', '');
+          });
+
+          final console = _BufferConsole();
+          final cmd = ReviewCommand.parser().parse([
+            '--path',
+            tempDir.path,
+            '--skip-analyze',
+            '--skip-format',
+            '--skip-test',
+            '--skip-ai',
+            '--json',
+          ]);
+          final code = await ReviewCommand(
+            console,
+            processRunner: runner,
+          ).run(cmd);
+
+          expect(code, ExitCode.success.code);
+          expect(console.lines.single, contains('"warnings":1'));
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 }

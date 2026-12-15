@@ -9,7 +9,9 @@ import '../templates/ai/codex_templates.dart';
 import '../templates/ai/gemini_templates.dart';
 import '../ui/cli_ui.dart';
 import '../utils/arcle_config.dart';
+import '../utils/cli_options.dart';
 import '../utils/console.dart';
+import '../utils/identifier_validator.dart';
 import '../utils/pubspec_editor.dart';
 
 /// Supported agent names
@@ -20,82 +22,110 @@ class AgentCommand {
 
   final Console console;
 
+  static ArgParser _subParser() {
+    final p = ArgParser()
+      ..addFlag('help', abbr: 'h', negatable: false)
+      ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
+    return CliOptions.addOutputFlags(p);
+  }
+
   static ArgParser parser() {
     final parser = ArgParser()..addFlag('help', abbr: 'h', negatable: false);
+    CliOptions.addOutputFlags(parser);
 
-    // add subcommand
-    final addParser = ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
-      ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
-    parser.addCommand('add', addParser);
-
-    // remove subcommand
-    final removeParser = ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
-      ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
-    parser.addCommand('remove', removeParser);
-
-    // switch subcommand
-    final switchParser = ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
-      ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
-    parser.addCommand('switch', switchParser);
-
-    // list subcommand
-    final listParser = ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
-      ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
-    parser.addCommand('list', listParser);
-
-    // validate subcommand
-    final validateParser = ArgParser()
-      ..addFlag('help', abbr: 'h', negatable: false)
-      ..addOption('path', abbr: 'p', defaultsTo: Directory.current.path);
-    parser.addCommand('validate', validateParser);
+    parser.addCommand('add', _subParser());
+    parser.addCommand('remove', _subParser());
+    parser.addCommand('switch', _subParser());
+    parser.addCommand('list', _subParser());
+    parser.addCommand('validate', _subParser());
 
     return parser;
   }
 
   Future<int> run(ArgResults cmd) async {
+    final jsonMode = CliOptions.configureOutput(console, cmd);
     final ui = CliUi(console);
     if (cmd['help'] == true || cmd.command == null) {
-      console.line(_usage());
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'agent',
+          'usage': _usage(),
+        });
+      } else {
+        console.line(_usage());
+      }
       return ExitCode.success.code;
     }
 
     final sub = cmd.command!;
+    final subJsonMode = CliOptions.configureOutput(console, sub);
     switch (sub.name) {
       case 'add':
-        return _runAdd(ui, sub);
+        return _runAdd(ui, sub, jsonMode: subJsonMode);
       case 'remove':
-        return _runRemove(ui, sub);
+        return _runRemove(ui, sub, jsonMode: subJsonMode);
       case 'switch':
-        return _runSwitch(ui, sub);
+        return _runSwitch(ui, sub, jsonMode: subJsonMode);
       case 'list':
-        return _runList(ui, sub);
+        return _runList(ui, sub, jsonMode: subJsonMode);
       case 'validate':
-        return _runValidate(ui, sub);
+        return _runValidate(ui, sub, jsonMode: subJsonMode);
       default:
-        ui.error('Unknown agent subcommand: ${sub.name}');
+        final msg = 'Unknown agent subcommand: ${sub.name}';
+        if (subJsonMode) {
+          CliOptions.printJson(console, {'ok': false, 'error': msg});
+        } else {
+          ui.error(msg);
+        }
         return ExitCode.usage.code;
     }
   }
 
-  Future<int> _runAdd(CliUi ui, ArgResults cmd) async {
+  int _fail(bool jsonMode, CliUi ui, String message, int exitCode) {
+    if (jsonMode) {
+      CliOptions.printJson(console, {'ok': false, 'error': message});
+    } else {
+      ui.error(message);
+    }
+    return exitCode;
+  }
+
+  Future<int> _runAdd(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     if (cmd.rest.isEmpty) {
-      ui.error('Missing agent name.');
-      ui.info('Usage: arcle agent add <agent>');
-      ui.info('Supported agents: ${_supportedAgents.join(', ')}');
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error('Missing agent name.');
+        ui.info('Usage: arcle agent add <agent>');
+        ui.info('Supported agents: ${_supportedAgents.join(', ')}');
+        return ExitCode.usage.code;
+      }
+      return _fail(
+        jsonMode,
+        ui,
+        'Missing agent name. Supported agents: ${_supportedAgents.join(', ')}',
+        ExitCode.usage.code,
+      );
     }
 
-    final agentName = cmd.rest.first.toLowerCase();
+    final agentName = cmd.rest.first.trim().toLowerCase();
     final targetDir = Directory(cmd['path'] as String);
 
     if (!_isValidAgent(agentName)) {
-      ui.error('Unknown agent: $agentName');
-      ui.info('Supported agents: ${_supportedAgents.join(', ')}');
-      return ExitCode.usage.code;
+      if (!jsonMode) {
+        ui.error('Unknown agent: $agentName');
+        ui.info('Supported agents: ${_supportedAgents.join(', ')}');
+        return ExitCode.usage.code;
+      }
+      return _fail(
+        jsonMode,
+        ui,
+        'Unknown agent "$agentName". Supported: ${_supportedAgents.join(', ')}',
+        ExitCode.usage.code,
+      );
     }
 
     ui.section('🤖 Adding AI Agent');
@@ -103,48 +133,108 @@ class AgentCommand {
 
     _generateAgentConfig(ui, targetDir, agentName);
 
-    ui.success('Agent "$agentName" configured.');
-    ui.info(
-      'Review the generated files in .'
-      '${Platform.pathSeparator}${_agentDir(agentName)}'
-      '${Platform.pathSeparator}',
-    );
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'agent add',
+        'agent': agentName,
+        'directory': _agentDir(agentName),
+      });
+    } else {
+      ui.success('Agent "$agentName" configured.');
+      ui.info(
+        'Review the generated files in .'
+        '${Platform.pathSeparator}${_agentDir(agentName).replaceFirst('.', '')}'
+        '${Platform.pathSeparator}',
+      );
+    }
     return ExitCode.success.code;
   }
 
-  Future<int> _runRemove(CliUi ui, ArgResults cmd) async {
+  Future<int> _runRemove(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     if (cmd.rest.isEmpty) {
-      ui.error('Missing agent name.');
-      ui.info('Usage: arcle agent remove <agent>');
-      return ExitCode.usage.code;
+      return _fail(
+        jsonMode,
+        ui,
+        'Missing agent name. Usage: arcle agent remove <agent>',
+        ExitCode.usage.code,
+      );
     }
 
-    final agentName = cmd.rest.first.toLowerCase();
+    final agentName = cmd.rest.first.trim().toLowerCase();
+    if (!_isValidAgent(agentName)) {
+      return _fail(
+        jsonMode,
+        ui,
+        'Unknown agent "$agentName". Supported agents: ${_supportedAgents.join(', ')}',
+        ExitCode.usage.code,
+      );
+    }
+
     final targetDir = Directory(cmd['path'] as String);
+    final dirName = _agentDir(agentName);
     final agentDir = Directory(
-      '${targetDir.path}${Platform.pathSeparator}.$agentName',
+      '${targetDir.path}${Platform.pathSeparator}$dirName',
     );
+    if (!IdentifierValidator.isWithinBase(targetDir, agentDir)) {
+      return _fail(
+        jsonMode,
+        ui,
+        'Target path escapes project root: ${agentDir.path}',
+        ExitCode.usage.code,
+      );
+    }
 
     if (!agentDir.existsSync()) {
-      ui.warn('Agent directory .$agentName/ not found — nothing to remove.');
+      if (jsonMode) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'agent remove',
+          'agent': agentName,
+          'removed': false,
+        });
+      } else {
+        ui.warn('Agent directory $dirName/ not found — nothing to remove.');
+      }
       return ExitCode.success.code;
     }
 
     ui.section('🗑️  Removing AI Agent');
     ui.step('AGENT   ', agentName);
     agentDir.deleteSync(recursive: true);
-    ui.success('Agent "$agentName" removed.');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'agent remove',
+        'agent': agentName,
+        'directory': dirName,
+        'removed': true,
+      });
+    } else {
+      ui.success('Agent "$agentName" removed.');
+    }
     return ExitCode.success.code;
   }
 
-  Future<int> _runSwitch(CliUi ui, ArgResults cmd) async {
+  Future<int> _runSwitch(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     if (cmd.rest.isEmpty) {
-      ui.error('Missing agent name.');
-      ui.info('Usage: arcle agent switch <agent>');
-      return ExitCode.usage.code;
+      return _fail(
+        jsonMode,
+        ui,
+        'Missing agent name. Usage: arcle agent switch <agent>',
+        ExitCode.usage.code,
+      );
     }
 
-    final agentName = cmd.rest.first.toLowerCase();
+    final agentName = cmd.rest.first.trim().toLowerCase();
     final targetDir = Directory(cmd['path'] as String);
     final settingsFile = File(
       '${targetDir.path}${Platform.pathSeparator}.ai'
@@ -152,14 +242,21 @@ class AgentCommand {
     );
 
     if (!settingsFile.existsSync()) {
-      ui.error('.ai/settings.yaml not found. Run "arcle ai init" first.');
-      return ExitCode.software.code;
+      return _fail(
+        jsonMode,
+        ui,
+        '.ai/settings.yaml not found. Run "arcle ai init" first.',
+        ExitCode.software.code,
+      );
     }
 
     if (!_isValidAgent(agentName)) {
-      ui.error('Unknown agent: $agentName');
-      ui.info('Supported agents: ${_supportedAgents.join(', ')}');
-      return ExitCode.usage.code;
+      return _fail(
+        jsonMode,
+        ui,
+        'Unknown agent: $agentName',
+        ExitCode.usage.code,
+      );
     }
 
     ui.section('🔄 Switching Active Agent');
@@ -176,26 +273,45 @@ class AgentCommand {
       content += '\nactive_agent: $agentName\n';
     }
     settingsFile.writeAsStringSync(content);
-    ui.success('Active agent set to "$agentName".');
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'agent switch',
+        'agent': agentName,
+      });
+    } else {
+      ui.success('Active agent set to "$agentName".');
+    }
     return ExitCode.success.code;
   }
 
-  Future<int> _runList(CliUi ui, ArgResults cmd) async {
+  Future<int> _runList(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     final targetDir = Directory(cmd['path'] as String);
     ui.section('🤖 Configured AI Agents');
 
-    var found = false;
+    final configured = <Map<String, String>>[];
     for (final agent in _supportedAgents) {
+      final dirName = _agentDir(agent);
       final dir = Directory(
-        '${targetDir.path}${Platform.pathSeparator}.$agent',
+        '${targetDir.path}${Platform.pathSeparator}$dirName',
       );
       if (dir.existsSync()) {
-        ui.success('$agent — configured (.$agent/)');
-        found = true;
+        configured.add({'agent': agent, 'directory': dirName});
+        ui.success('$agent — configured ($dirName/)');
       }
     }
 
-    if (!found) {
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': true,
+        'command': 'agent list',
+        'agents': configured,
+      });
+    } else if (configured.isEmpty) {
       ui.info('No agents configured yet.');
       ui.info('Run "arcle agent add <agent>" to add one.');
     }
@@ -203,14 +319,22 @@ class AgentCommand {
     return ExitCode.success.code;
   }
 
-  Future<int> _runValidate(CliUi ui, ArgResults cmd) async {
+  Future<int> _runValidate(
+    CliUi ui,
+    ArgResults cmd, {
+    required bool jsonMode,
+  }) async {
     final targetDir = Directory(cmd['path'] as String);
     ui.section('✅ Validating Agent Configurations');
 
     final aiDir = Directory('${targetDir.path}${Platform.pathSeparator}.ai');
     if (!aiDir.existsSync()) {
-      ui.error('.ai/ directory not found. Run "arcle ai init" first.');
-      return ExitCode.software.code;
+      return _fail(
+        jsonMode,
+        ui,
+        '.ai/ directory not found. Run "arcle ai init" first.',
+        ExitCode.software.code,
+      );
     }
 
     var passed = true;
@@ -279,6 +403,14 @@ class AgentCommand {
       ui.warn(
         '.codex/instructions.md is stale/deprecated. Rename or migrate to .codex/CODEX.md',
       );
+    }
+
+    if (jsonMode) {
+      CliOptions.printJson(console, {
+        'ok': passed,
+        'command': 'agent validate',
+      });
+      return passed ? ExitCode.success.code : ExitCode.software.code;
     }
 
     if (passed) {

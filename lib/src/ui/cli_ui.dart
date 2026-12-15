@@ -134,7 +134,7 @@ class CliUi {
     if (projectPath != null) {
       console.line(
         console.color(
-          '   📖 Check documentation/ for architecture overview',
+          '   📖 Check docs/PLAN.md & HISTORY.md (run "arcle gen-doc" for documentation/)',
           ConsoleColor.yellow,
         ),
       );

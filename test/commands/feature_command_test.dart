@@ -81,6 +81,12 @@ void main() {
     test('create subcommand defaults force to false', () {
       final results = FeatureCommand.parser().parse(['create', 'auth']);
       expect(results.command!['force'], isFalse);
+      expect(results.command!['skip-codegen'], isFalse);
+    });
+
+    test('supports --skip-codegen flag', () {
+      final results = FeatureCommand.parser().parse(['--skip-codegen', 'auth']);
+      expect(results['skip-codegen'], isTrue);
     });
 
     test(

@@ -180,11 +180,12 @@ class CoreTemplateManifest {
     bool force = false,
   }) {
     final existingManifest = readFrom(projectDir);
-    final desiredFiles = managedFiles(
+    final rawDesiredFiles = managedFiles(
       state: state,
       network: network,
       projectDir: projectDir,
     );
+    final desiredFiles = _formatManagedDartFiles(rawDesiredFiles);
     final updatedHashes = <String, String>{...?existingManifest?.files};
 
     final created = <String>[];
@@ -242,6 +243,45 @@ class CoreTemplateManifest {
       unchanged: unchanged,
       skippedModified: skippedModified,
     );
+  }
+
+  static Map<String, String> _formatManagedDartFiles(
+    Map<String, String> files,
+  ) {
+    final dartKeys = files.keys.where((k) => k.endsWith('.dart')).toList();
+    if (dartKeys.isEmpty) return files;
+
+    Directory? stagingDir;
+    try {
+      stagingDir = Directory.systemTemp.createTempSync('arcle_manifest_fmt_');
+      for (final rel in dartKeys) {
+        final outFile = File(_join(stagingDir.path, rel));
+        outFile.parent.createSync(recursive: true);
+        outFile.writeAsStringSync(files[rel]!);
+      }
+      final res = Process.runSync(
+        'dart',
+        const ['format', '.'],
+        workingDirectory: stagingDir.path,
+        runInShell: true,
+      );
+      if (res.exitCode != 0) return files;
+
+      final formatted = Map<String, String>.from(files);
+      for (final rel in dartKeys) {
+        final formattedFile = File(_join(stagingDir.path, rel));
+        if (formattedFile.existsSync()) {
+          formatted[rel] = formattedFile.readAsStringSync();
+        }
+      }
+      return formatted;
+    } catch (_) {
+      return files;
+    } finally {
+      try {
+        stagingDir?.deleteSync(recursive: true);
+      } catch (_) {}
+    }
   }
 
   static void _writeJson(Directory projectDir, CoreTemplateManifest manifest) {

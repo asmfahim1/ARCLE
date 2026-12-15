@@ -229,8 +229,7 @@ ARCLE includes templates and generators for three state management solutions:
 
 ### BLoC (Business Logic Component)
 - Event-driven architecture with predictable state management
-- Automatic DI generation using `GetIt` and `Injectable`
-- Requires `build_runner` — run `arcle auto-gen-di` after adding features
+- Automatic DI generation using `GetIt` and `Injectable` (`arcle feature` and `arcle delete feature` keep `injection.config.dart` in sync automatically, with `--skip-codegen` for batch edits; `arcle auto-gen-di` remains available for manual full refreshes)
 - Best for: Complex apps with multiple features and events
 
 ### GetX
@@ -391,7 +390,7 @@ my_awesome_app/
 │   │   └── app.dart                    # App widget setup
 │   ├── core/                           # Shared infrastructure
 │   │   ├── network/                    # ApiClient (Dio/Http), BaseResponse, ApiFailure, Result
-│   │   ├── services/                   # Session, Preferences, Notifications, Permissions
+│   │   ├── services/                   # Session, Secure Storage, ErrorReporter, Notifications, Permissions
 │   │   ├── theme_manager/              # AppTheme, AppColors, Dimensions
 │   │   ├── di/                         # Dependency injection setup
 │   │   ├── env/                        # Environment configurations (Prod, Stag, Local)

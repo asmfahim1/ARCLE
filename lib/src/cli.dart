@@ -70,31 +70,62 @@ class Cli {
     }
 
     if (results['help'] == true) {
-      console.line(_usage(parser));
+      if (isJsonGlobal) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'help',
+          'version': arcleVersion,
+          'usage': _usage(parser),
+        });
+      } else {
+        console.line(_usage(parser));
+      }
       return ExitCode.success.code;
     }
 
     if (results.command == null) {
       if (results.rest.isNotEmpty) {
         final unknown = results.rest.first;
-        ui.error('Unknown command: $unknown');
         final suggestion = CommandSuggester().suggest(unknown, _commandNames());
-        if (suggestion != null) {
-          ui.info('Did you mean: ${console.bold('arcle $suggestion')}?');
+        if (isJsonGlobal) {
+          CliOptions.printJson(console, {
+            'ok': false,
+            'error': 'Unknown command: $unknown',
+            if (suggestion != null) 'suggestion': suggestion,
+          });
+        } else {
+          ui.error('Unknown command: $unknown');
+          if (suggestion != null) {
+            ui.info('Did you mean: ${console.bold('arcle $suggestion')}?');
+          }
+          console.line('');
+          ui.info(
+            'Run ${console.bold('arcle --help')} to see available commands.',
+          );
         }
-        console.line('');
-        ui.info(
-          'Run ${console.bold('arcle --help')} to see available commands.',
-        );
         return ExitCode.usage.code;
       }
-      FirstRunTracker(ui).greetOnce(interactive: true);
+      if (isJsonGlobal) {
+        CliOptions.printJson(console, {
+          'ok': true,
+          'command': 'help',
+          'version': arcleVersion,
+          'usage': _usage(parser),
+        });
+        return ExitCode.success.code;
+      }
+      FirstRunTracker(
+        ui,
+      ).greetOnce(interactive: results['interactive'] == true);
       console.line(_usage(parser));
       return ExitCode.success.code;
     }
 
     final isNonInteractive =
-        args.contains('--no-interactive') || isJsonGlobal || isQuietGlobal;
+        results['interactive'] == false ||
+        args.contains('--no-interactive') ||
+        isJsonGlobal ||
+        isQuietGlobal;
     FirstRunTracker(ui).greetOnce(interactive: !isNonInteractive);
 
     final cmd = results.command!;
@@ -215,6 +246,12 @@ class Cli {
         'quiet',
         negatable: false,
         help: 'Suppress decorative progress output',
+      )
+      ..addFlag(
+        'interactive',
+        abbr: 'i',
+        defaultsTo: true,
+        help: 'Prompt for missing values (use --no-interactive for CI)',
       );
     parser.addCommand('create', CreateCommand.parser());
     parser.addCommand('init', InitCommand.parser());
