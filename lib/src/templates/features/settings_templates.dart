@@ -30,11 +30,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:injectable/injectable.dart';
 
 import '../../../core/localization/app_strings.dart';
 import '../../../core/services/secure_storage_service.dart';
 import 'app_settings_state.dart';
 
+@lazySingleton
 class AppSettingsCubit extends Cubit<AppSettingsState> {
   AppSettingsCubit(this._storage) : super(_initialState(_storage));
 

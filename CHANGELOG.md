@@ -1,3 +1,11 @@
+## 3.2.1
+
+### Fixed
+- **BLoC `AppSettingsCubit` Injectable Registration & Shared Singleton Provider**:
+  - Annotated `AppSettingsCubit` (`lib/features/settings/presentation/app_settings_cubit.dart` via `SettingsTemplates.blocCubit`) with `@lazySingleton` and `package:injectable/injectable.dart` so `dart run build_runner build` retains its `GetIt` registration in `lib/core/di/injection.config.dart` instead of dropping it after `arcle create` / `arcle auto-gen-di` (preventing `Bad state: GetIt: Object/factory with type AppSettingsCubit is not registered inside GetIt` in `App`).
+  - Updated `AppBlocProviders.providers` (`lib/core/di/bloc_providers.dart` via `BlocProvidersTemplates.appBlocProviders`) to expose `BlocProvider<AppSettingsCubit>.value(value: getIt<AppSettingsCubit>())` instead of instantiating a second `AppSettingsCubit`, ensuring `App`, `MultiBlocProvider`, and `SettingsScreen` share the same singleton instance (and removed the unused `secure_storage_service.dart` import).
+  - *Existing `3.2.0` BLoC projects:* add `@lazySingleton` + `import 'package:injectable/injectable.dart';` to `AppSettingsCubit`, switch `AppBlocProviders` to `BlocProvider<AppSettingsCubit>.value(value: getIt<AppSettingsCubit>())`, and re-run `dart run build_runner build --delete-conflicting-outputs` (or `arcle auto-gen-di`).
+
 ## 3.2.0
 
 ### Added

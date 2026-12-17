@@ -10,7 +10,6 @@ import '../../features/auth/domain/usecases/logout_usecase.dart';
 import '../../features/settings/presentation/app_settings_cubit.dart';
 import '../../features/users/presentation/bloc/users_bloc.dart';
 import '../../features/users/domain/usecases/get_users_usecase.dart';
-import '../services/secure_storage_service.dart';
 import 'injection.dart';
 // arcle:feature_imports
 
@@ -21,8 +20,8 @@ import 'injection.dart';
 class AppBlocProviders {
   /// Returns a list of all BLoC providers for the application.
   static List<BlocProvider> get providers => [
-    BlocProvider<AppSettingsCubit>(
-      create: (_) => AppSettingsCubit(getIt<SecureStorageService>()),
+    BlocProvider<AppSettingsCubit>.value(
+      value: getIt<AppSettingsCubit>(),
     ),
     BlocProvider<AuthBloc>(
       create: (_) => AuthBloc(

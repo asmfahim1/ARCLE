@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:arcle/src/generators/project_generator.dart';
+import 'package:arcle/src/generators/state/bloc/bloc_project_files.dart';
 import 'package:arcle/src/generators/state/common_project_files.dart';
 import 'package:arcle/src/state_management.dart';
 import 'package:arcle/src/templates/app_templates.dart';
 import 'package:arcle/src/templates/core/route_templates.dart';
 import 'package:arcle/src/templates/core/utils_templates.dart';
 import 'package:arcle/src/templates/feature_templates.dart';
+import 'package:arcle/src/templates/features/settings_templates.dart';
 import 'package:arcle/src/ui/cli_ui.dart';
 import 'package:arcle/src/utils/console.dart';
 import 'package:test/test.dart';
@@ -318,6 +320,38 @@ dependencies {
             isNot(contains('AppRoutes.users')),
           );
         }
+      },
+    );
+
+    test(
+      'BLoC scaffold annotates AppSettingsCubit with @lazySingleton and shares it in AppBlocProviders',
+      () {
+        final cubit = SettingsTemplates.blocCubit();
+        expect(cubit, contains("import 'package:injectable/injectable.dart';"));
+        expect(
+          cubit,
+          contains(
+            '@lazySingleton\nclass AppSettingsCubit extends Cubit<AppSettingsState>',
+          ),
+        );
+
+        final blocFiles = buildBlocProjectFiles(projectName: 'test_app');
+        final providers = blocFiles['lib/core/di/bloc_providers.dart']!;
+        expect(
+          providers,
+          contains(
+            'BlocProvider<AppSettingsCubit>.value(\n      value: getIt<AppSettingsCubit>(),',
+          ),
+        );
+        expect(
+          providers,
+          isNot(contains('AppSettingsCubit(getIt<SecureStorageService>())')),
+        );
+        expect(providers, isNot(contains('secure_storage_service.dart')));
+        expect(
+          blocFiles['lib/core/di/injection.config.dart'],
+          contains('registerLazySingleton<AppSettingsCubit>'),
+        );
       },
     );
   });

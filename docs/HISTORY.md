@@ -1,5 +1,15 @@
 # Project History
 
+## 2026-12-17 16:04 +06:00 — [Bugfix & Release] Fix BLoC AppSettingsCubit DI Registration & Prepare v3.2.1 Publish
+- Agent: gemini
+- Start: 2026-12-17T15:58:00+06:00
+- End: 2026-12-17T16:04:07+06:00
+- Elapsed: 6 minutes 7 seconds (wall-clock)
+- Result: Fixed missing `AppSettingsCubit` `GetIt` registration after `build_runner` by adding `package:injectable/injectable.dart` and `@lazySingleton` to `SettingsTemplates.blocCubit()` (`lib/src/templates/features/settings_templates.dart`), and updated `BlocProvidersTemplates.appBlocProviders()` (`lib/src/templates/core/bloc_providers_templates.dart`) to expose `BlocProvider<AppSettingsCubit>.value(value: getIt<AppSettingsCubit>())` (removing the unused `secure_storage_service.dart` import) so `App`, `MultiBlocProvider`, and `SettingsScreen` share the same singleton instance. Added regression assertions in `test/templates/project_scaffold_templates_test.dart`, bumped version to `3.2.1` (`pubspec.yaml`, `lib/src/utils/version.dart`, `test/utils/version_test.dart`), and completed GEMINI Rule 8 release documentation updates (`CHANGELOG.md`, `README.md`, `PRODUCTION_READINESS_REPORT.md`). Left working tree uncommitted for final user commit before `dart pub publish`.
+- Reusable finding: `DiTemplates.blocInjectionConfig` only seeds a fallback stub overwritten by `build_runner` during `arcle create`, and generated `widget_test.dart` manually registers `AppSettingsCubit`; any injectable BLoC/Cubit resolved via `getIt<...>()` must carry `@lazySingleton` / `@injectable` and share its singleton via `BlocProvider.value` in `AppBlocProviders`.
+- Verification: PASS `dart format --output=none --set-exit-if-changed lib test bin example/example.dart` (133 files, 0 changed); PASS `dart analyze lib test bin example/example.dart` (0 issues); PASS `dart doc --validate-links` (0 warnings, 0 errors; generated `doc/` cleaned afterward); PASS `dart test` (253/253 passed); PASS live `arcle create live_bloc_app --state bloc --network dio` verification (`injection.config.dart` generated `gh.lazySingleton<_i511.AppSettingsCubit>`, `flutter analyze=0`, built-in `flutter test` +7/7, custom `configureDependencies()` + `App` + `SettingsScreen` dark-theme toggle test +1/1, `arcle feature orders` + `flutter analyze=0`, `arcle delete feature orders --force` + `flutter analyze=0` & `flutter test` +7/7); WARN `dart pub publish --dry-run` (exit 1 solely on 9 uncommitted modified git files, 0 structural/metadata warnings, 246 KB compressed archive).
+- Token usage: Not available
+
 ## 2026-12-17 11:38 +06:00 — [Feature] Add 2-Second Splash Display Duration Across All State Templates
 - Agent: gemini
 - Start: 2026-12-17T11:30:24+06:00

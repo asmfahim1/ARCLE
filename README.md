@@ -79,6 +79,10 @@ ARCLE removes repetitive setup work for scalable Flutter apps.
 ---
 
 
+## What's New In v3.2.1
+
+- 🛠️ **BLoC `AppSettingsCubit` DI Registration Fix** — Added `@lazySingleton` (`package:injectable/injectable.dart`) to `AppSettingsCubit` so `build_runner` registers it in `injection.config.dart`, and updated `AppBlocProviders` to reuse `BlocProvider<AppSettingsCubit>.value(value: getIt<AppSettingsCubit>())` across `App` and `SettingsScreen`.
+
 ## What's New In v3.2.0
 
 - 🔐 **Unified Encrypted Persistence (`flutter_secure_storage` Everywhere)** — Removed `shared_preferences` and `PrefManager`; unified tokens, session state, route persistence, settings, and feature cache-aside data sources (`*_local_source.dart`) under `SecureStorageService` with startup cache hydration.
