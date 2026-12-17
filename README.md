@@ -20,7 +20,7 @@
   <a href="https://pub.dev/packages/arcle"><img src="https://img.shields.io/pub/v/arcle?color=blue&logo=dart" alt="Pub Version" /></a>
   <a href="https://dart.dev"><img src="https://img.shields.io/badge/Dart-0175C2?style=flat&logo=dart&logoColor=white" alt="Dart" /></a>
   <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Flutter-02569B?style=flat&logo=flutter&logoColor=white" alt="Flutter" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License" /></a>
+  <a href="https://github.com/asmfahim1/ARCLE/blob/master/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License" /></a>
 </p>
 
 ---
@@ -88,18 +88,9 @@ ARCLE removes repetitive setup work for scalable Flutter apps.
 - 🔒 **Production Env, Auth Refresh, Retry & Android R8 Hardening** — `ProdEnv` now fails fast if `PROD_API_BASE_URL` is unset (no fallback to `jsonplaceholder.typicode.com`), non-secret `.env` templates omit `*_API_KEY` placeholders, `SessionManager` uses `flutter_secure_storage` and exposes an `onSessionExpired` stream, `DioClient` and `ApiHttpClient` support single-flight 401 refresh + idempotent backoff/jitter retries + optional TLS certificate pinning, and Android scaffolds enable `isMinifyEnabled = true`, `isShrinkResources = true`, and `android:allowBackup="false"`.
 - 🤖 **CLI Automation Flags & Manifest-Tracked Core Upgrades** — Added `--json`, `--quiet`, `--dry-run`, opt-in `--native-flavors` (Android `productFlavors` `stag`/`prod` + auto `--flavor` detection in `arcle build`), and `.arcle/manifest.json` tracking with `arcle upgrade --upgrade-core` to safely update unmodified `lib/core` files.
 - 🗑️ **Reversible Feature Scaffolding (`arcle delete feature <name>`)** — Cleanly removes generated feature source and test folders and prunes wired routes, BLoC/Riverpod DI entries, endpoints, and localization keys (with `--dry-run` preview and `--force`).
-- 📱 **iOS IPA Builds & AAB/ZIP64 16 KB Checks** — Added `arcle build ipa` (macOS + `--export-options-plist`) alongside `apk` and `appbundle` without mutating `pubspec.yaml` or `env_factory.dart` (unless `--persist-version` is set), and upgraded `arcle verify --check-16kb` to inspect `.aab` (`--artifact`), handle ZIP64 headers via bounded `RandomAccessFile` reads, and export valid binary OOXML `.docx` archives (`arcle gen-doc --format word`).
+- 📱 **iOS IPA Builds & AAB/ZIP64 16 KB Checks** — Added `arcle build ipa` (macOS + `--export-options-plist`) alongside `apk` and `appbundle` without mutating `pubspec.yaml` or `env_factory.dart` (unless `--persist-version` is set), upgraded `arcle verify --check-16kb` to inspect `.aab` (`--artifact`) and handle ZIP64 headers via bounded `RandomAccessFile` reads, and fixed `arcle gen-doc --format word` to export valid binary OOXML `.docx` archives.
 - ⚡ **Riverpod 3, BLoC & GetX Stabilization** — Migrated Riverpod features to `Notifier` / `NotifierProvider`, fixed `providers.dart` export directive ordering, nullable `copyWith` clearing, automatic post-generation `dart format`, and `curly_braces_in_flow_control_structures` lints, achieving 0 analyzer issues across all `{bloc, getx, riverpod}` × `{dio, http}` combinations.
 
-## What's New In v3.1.0
-
-- 🚀 **Flutter 3.38.10 & Dart 3.10.9 Alignment** — Updated SDK baseline constraint to `>=3.10.0 <4.0.0`, ensuring immediate compatibility with modern Flutter stable toolchains and compiling with native 16KB page size support.
-- 🔄 **New `CommonRetryWidget`** — Introduced a standardized retry component (`lib/core/common_widgets/common_retry_widget.dart`) across all scaffolded projects with responsive layout (`Dimensions`), semantic error icons, adaptive brand primary theming (`AppColors.primary(context)`), and custom message/retry callbacks.
-- 🔐 **Compile-Time `.env` Architecture** — Pure compile-time secret management using native Flutter `--dart-define-from-file=.env` (zero plaintext asset bundling, immune to APK asset extraction).
-- 🛡️ **Automated Release Security** — Release builds (`arcle build apk --release`) automatically apply Dart code obfuscation (`--obfuscate`), strip debug symbols (`--split-debug-info`), link Android ProGuard rules (`android/app/proguard-rules.pro`), and guard against missing `.env` files.
-- 🌐 **Enhanced Network Method Logging** — Added optional `method` parameter to `AppLogger.apiCall`, printing structured HTTP request methods in debug console logs across Dio and Http clients.
-- ⬆️ **Upgraded Android Toolchain** — Updated Android core library desugaring dependency to `2.1.4` for Java 11/17 API backporting.
-- 📦 **Modernized Dependencies** — Updated CLI direct dependencies (`io: ^1.1.0`) and aligned project upgrade flows (`arcle upgrade`) to v3.1.0.
 
 ## 📦 Installation
 
@@ -192,6 +183,8 @@ arcle ci remove github           # Remove a pipeline
 | `arcle upgrade`                    | Upgrade SDK constraints, `.ai/`, scripts, or core files (`--upgrade-core`)                         |                           |
 | `arcle feature <name>`             | Generate feature layers, unit/widget `mocktail` tests, and feature docs                          | `arcle feat`              |
 | `arcle configure-ai`               | Add AI agent context files, plus root `docs/PLAN.md`/`docs/HISTORY.md`, to a project               | `arcle agent-init`        |
+| `arcle ai <subcommand>`            | Manage shared `.ai/` configuration (`init`, `sync`, `validate`, `doctor`)                          |                           |
+| `arcle agent <subcommand>`         | Manage AI agent adapters (`add`, `remove`, `switch`, `list`, `validate`)                           |                           |
 | `arcle history add`                | Log AI/human work to root and feature `docs/HISTORY.md`                                            |                           |
 | `arcle review`                     | Pre-commit quality gate (analyze, format, missing tests)                                           | `arcle audit`, `arcle -r` |
 | `arcle organize imports`           | Convert relative imports to package imports and organize them                                      |                           |
@@ -202,19 +195,22 @@ arcle ci remove github           # Remove a pipeline
 | `arcle build apk` / `appbundle` / `ipa` | Build Android APK, App Bundle, or macOS iOS IPA with `.env` & FLAVOR injection                | `arcle b`                 |
 | `arcle gen-doc`                    | Generate project documentation                                                                     | `arcle docs`              |
 | `arcle add locale <code>`          | Add a locale (e.g. `en`, `my`, `fr`)                                                               | `arcle add loc <code>`    |
+| `arcle localization <add\|remove>` | Bulk add or remove localization configuration                                                      | `arcle l10n`              |
 | `arcle delete feature <name>`      | Remove a feature module, tests, routes, DI bindings, endpoints, and l10n entries                   | `arcle del feat <name>`   |
-| `arcle delete locale <code>`       | Remove a locale                                                                                    | `arcle del locale <code>` |
+| `arcle delete locale <code>`       | Remove a locale (`--dry-run`, `--force`)                                                           | `arcle del locale <code>` |
 | `arcle ci add <github\|gitlab>`    | Add a CI/CD pipeline                                                                               |                           |
 | `arcle ci list`                    | List configured CI/CD pipelines                                                                    |                           |
 | `arcle ci remove <github\|gitlab>` | Remove a CI/CD pipeline                                                                            |                           |
+
+All commands support global automation flags: `--json`, `--quiet`, `--no-interactive`, `--version` (`-v`), and `--help` (`-h`).
 
 ### `arcle review` flags
 
 | Flag                   | Default | Description                                    |
 |------------------------|---------|------------------------------------------------|
-| `--skip-analyze`       | on      | Skip `dart analyze`                            |
-| `--skip-format`        | on      | Skip `dart format` check                       |
-| `--skip-missing-tests` | on      | Skip missing-tests scan                        |
+| `--skip-analyze`       | off     | Skip `dart analyze`                            |
+| `--skip-format`        | off     | Skip `dart format` check                       |
+| `--skip-missing-tests` | off     | Skip missing-tests scan                        |
 | `--test`               | **on**  | Compatibility flag; tests run by default       |
 | `--coverage`           | **on**  | Compatibility flag; coverage runs by default   |
 | `--ai`                 | **on**  | Compatibility flag; AI review runs by default  |
@@ -439,7 +435,7 @@ lib/features/feature_name/presentation/
 - 🎯 Interactive state management selection (numbered prompt, works on all terminals)
 - 🧩 Feature generation (data/domain/presentation layers)
 - 🔄 Automatic DI wiring (BLoC/GetIt/Injectable)
-- 📱 Build APK (debug and release modes)
+- 📱 Build APK, App Bundle, and iOS IPA (debug and release modes)
 - 📚 Documentation generation
 - 🎨 Pre-configured theming system
 - 🌐 Dual network client setup with Dio or Http and unified error handling
@@ -458,12 +454,12 @@ See `TOOLCHAIN.md` for release-specific versions and environment setup details.
 
 ## 🗺️ Roadmap
 
-- [ ] Add support for more state management options (Provider, Redux)
-- [ ] Generate unit tests automatically
-- [ ] Add GraphQL support
-- [ ] Generate widget tests
-- [ ] Add Firebase integration option
-- [ ] Support for custom templates
+- ☐ Add support for more state management options (Provider, Redux)
+- ✅ Generate unit tests automatically *(added in v3.2.0 via `arcle create` & `arcle feature`)*
+- ☐ Add GraphQL support
+- ✅ Generate widget tests *(added in v3.2.0 via `arcle create` & `arcle feature`)*
+- ☐ Add Firebase integration option
+- ☐ Support for custom templates
 
 ## 🤝 Contributing
 
@@ -475,7 +471,7 @@ See `TOOLCHAIN.md` for release-specific versions and environment setup details.
 
 ## 📄 License
 
-MIT License. See [LICENSE](LICENSE).
+MIT License. See [LICENSE](https://github.com/asmfahim1/ARCLE/blob/master/LICENSE).
 
 ## 🙏 Acknowledgments
 

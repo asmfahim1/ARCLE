@@ -20,13 +20,17 @@ Ensure the pub cache bin is in your PATH:
 ### 1. Create a New Project
 
 ```bash
-# Interactive (prompts for state management)
+# Create a new project
+# Interactive (prompts for state management and network client)
 arcle create my_app
 
-# Explicit state
-arcle create my_app --state bloc
-arcle create my_app --state getx
-arcle create my_app --state riverpod
+# Explicit state and network
+arcle create my_app --state bloc --network dio
+arcle create my_app --state getx --network http
+arcle create my_app --state riverpod --network dio
+
+# Opt-in native Android flavors (stag, prod)
+arcle create my_app --state bloc --native-flavors
 
 # Short alias
 arcle new my_app
@@ -83,37 +87,45 @@ arcle del loc --my               # flag short form
 Deletes `assets/langs/<code>.json`, removes the locale from `supportedLocales` / `isSupported` in `app_strings.dart`, and removes the GetX section when applicable.  
 When the last JSON file is removed the `assets/langs/` entry is also cleaned from `pubspec.yaml`.
 
-### 5. Build APK
+### 5. Build Artifacts
 
 ```bash
 arcle build apk --debug
 arcle build apk --release
+arcle build appbundle --release
+arcle build ipa --release --export-options-plist ios/ExportOptions.plist
 
 # Short aliases
 arcle bd     # debug
 arcle br     # release
 
-# Persist version and environment before building
+# Non-mutating version/env flags (add --persist-version to write pubspec.yaml)
 arcle build apk --release --env prod --version-name 2.0.0 --version-code 20
 ```
 
-### 6. Verify Project
+### 6. Verify, Review, Upgrade & Feature Rollback
 
 ```bash
 # Basic: analyze + test
 arcle verify
 arcle ver                          # alias
 
-# Optional checks
+# Optional checks & 16 KB inspection (APK or AAB)
 arcle verify --skip-analyze
 arcle verify --skip-test
-arcle verify --check-16kb          # static 16 KB APK compatibility check
+arcle verify --check-16kb
+arcle verify --check-16kb --artifact build/app/outputs/bundle/release/app-release.aab
 
-# Structural analysis (new in 1.0.4)
+# Structural & full analysis
 arcle verify --check-features      # each feature has all required layer files
 arcle verify --check-assets        # every pubspec.yaml asset path exists on disk
 arcle verify --check-l10n          # every feature has its translation key
-arcle verify --full                 # run all of the above at once
+arcle verify --full                # run all of the above at once
+
+# Pre-commit review, feature removal & core upgrade
+arcle review
+arcle delete feature payments      # rolls back feature, tests, routes, DI, endpoints & l10n
+arcle upgrade --upgrade-core       # updates unmodified manifest-tracked lib/core files
 ```
 
 ### 7. Project Health
@@ -161,9 +173,10 @@ my_app/
 │   ├── core/
 │   │   ├── di/                    # DI setup
 │   │   ├── localization/          # AppLocalizations / GetX Language
-│   │   ├── route_handler/         # Routes and router
-│   │   ├── api_client/            # Dio HTTP client
-│   │   ├── env/                   # Environment configs
+│   │   ├── network/               # DioClient / ApiHttpClient, Result<T>, ApiFailure
+│   │   ├── route_handler/         # AppNavigator, AppRoutes & AppRouter
+│   │   ├── services/              # SecureStorageService, SessionManager, ErrorReporter
+│   │   ├── env/                   # Environment configs (Prod, Stag, Local)
 │   │   └── utils/                 # Constants, colors, validators, etc.
 │   └── features/
 │       └── feature_name/

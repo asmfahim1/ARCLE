@@ -223,7 +223,15 @@ flutter upgrade
 
 ## 📝 Changelog
 
-### Version 1.0.4+ (Latest)
+### Version 3.2.0 (Latest)
+
+**Security, Flavors & Release Hardening:**
+- ✅ Replaced `shared_preferences` with `flutter_secure_storage` everywhere (`SecureStorageService` + `SessionManager`)
+- ✅ Opt-in Android `productFlavors` (`--native-flavors` creating `stag`/`.stag` and `prod`) + auto `--flavor` detection
+- ✅ Android release R8 minification & resource shrinking (`isMinifyEnabled` / `isShrinkResources`), `android:allowBackup="false"`
+- ✅ Added `arcle build ipa` (macOS + `--export-options-plist`) and `.aab` / ZIP64 16 KB page-size inspection (`arcle verify --check-16kb --artifact`)
+
+### Version 1.0.4+
 
 **iOS Configuration Improvements:**
 - ✅ Automatic Podfile iOS 13.0+ deployment target
@@ -264,4 +272,4 @@ If you created a project with an older version of ARCLE, manually apply these co
 
 ---
 
-For help, visit: [GitHub Issues](https://github.com/arcle-cli/arcle/issues)
+For help, visit: [GitHub Issues](https://github.com/asmfahim1/ARCLE/issues)

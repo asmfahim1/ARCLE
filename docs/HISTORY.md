@@ -1,5 +1,15 @@
 # Project History
 
+## 2026-12-15 17:58 +06:00 — [Release] Version 3.2.0 Pre-release Documentation Gate & Publish Preparation
+- Agent: gemini
+- Start: 2026-12-15T17:54:23+06:00
+- End: 2026-12-15T17:58:50+06:00
+- Elapsed: 4 minutes 27 seconds (wall-clock)
+- Result: Executed GEMINI Rule 8 Mandatory Pre-release Documentation Gate across all release documents for ARCLE CLI `3.2.0` (`README.md`, `CHANGELOG.md`, `DI_COMMANDS_GUIDE.md`, `PLATFORM_CONFIGURATION_GUIDE.md`, `PRODUCTION_READINESS_REPORT.md`, `TOOLCHAIN.md`, `example/README.md`, `example/example.dart`, `pubspec.yaml`, `lib/src/utils/version.dart`, and `lib/arcle.dart`). Fixed `arcle review` flag defaults (`--skip-analyze`/`--skip-format`/`--skip-missing-tests` default `off`), added missing `ai`/`agent`/`localization` and global automation flags to `README.md`, updated `appbundle`/`ipa` feature claims, marked unit & widget test generation completed on the roadmap, replaced `[ ]` roadmap checkboxes and relative `[LICENSE](LICENSE)` links that caused `dart doc --validate-links` warnings, added a library doc comment in `lib/arcle.dart` (`0` dartdoc warnings/errors), added automated BLoC DI sync notes to `DI_COMMANDS_GUIDE.md`, added `3.2.0` section and fixed the broken `arcle-cli/arcle` issues URL in `PLATFORM_CONFIGURATION_GUIDE.md`, updated `PRODUCTION_READINESS_REPORT.md` from `v1.0.4` to `3.2.0`, and aligned `example/README.md` with `lib/core/network/`, `lib/core/services/`, `delete feature`, `upgrade --upgrade-core`, and `--check-16kb --artifact`. Left working tree uncommitted for final user commit prior to `dart pub publish`.
+- Reusable finding: GFM `- [ ]` task list checkboxes and relative `[LICENSE](LICENSE)` links in `README.md` trigger `dart doc --validate-links` warnings (`unresolved doc reference [ ]` and `broken link to: LICENSE\index.html`), whereas Unicode status markers and full repository links yield `0` warnings and `0` errors alongside a documented `library` declaration in `lib/arcle.dart`.
+- Verification: PASS `dart format --output=none --set-exit-if-changed lib test bin example/example.dart` (128 files, 0 changed); PASS `dart analyze` (0 issues); PASS `dart doc --validate-links` (0 warnings, 0 errors); PASS `dart test` (251/251 passed); WARN `dart pub publish --dry-run` (exit 65 solely on the 6 uncommitted modified files, 0 structural/metadata warnings, 243 KB compressed archive).
+- Token usage: Not available
+
 ## 2026-12-15 13:13 +06:00 — [Hardening] Version 3.2.0 Adversarial Audit Remediation (All 6 Priority Fixes)
 - Agent: gemini
 - Start: 2026-12-15T12:47:25+06:00

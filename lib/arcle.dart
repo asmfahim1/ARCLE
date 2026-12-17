@@ -1,3 +1,4 @@
+/// Programmatic entry point and library export for the ARCLE CLI.
 library arcle;
 
 import 'src/cli.dart';

@@ -4,6 +4,8 @@
 
 The ARCLE CLI provides two separate commands for Dependency Injection (DI) generation: **`gen-di`** and **`auto-gen-di`**. Both perform similar core functions but differ in the complete workflow they execute.
 
+> **v3.2.0 Note:** `arcle feature <name>` and `arcle delete feature <name>` now synchronize BLoC `injection.config.dart` and run `build_runner` automatically (pass `--skip-codegen` to defer). Keep `gen-di` / `auto-gen-di` for initial DI setup or manual/full refreshes after hand edits.
+
 ---
 
 ## Command Comparison
