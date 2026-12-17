@@ -49,7 +49,8 @@ class EndpointInjector {
     var updated = original.replaceAll(blockPattern, '\n');
     if (updated == original) {
       final linePattern = RegExp(
-        '[ \\t]*static const ${RegExp.escape(camel)}(?:List|Detail)\\s*=[^;]+;[ \\t]*\\r?\\n?',
+        '(?:[ \\t]*//[ \\t]*Users endpoints[ \\t]*\\r?\\n)?'
+        '[ \\t]*static const (?:String\\s+)?${RegExp.escape(camel)}(?:List|Detail)\\s*=[^;]+;[ \\t]*\\r?\\n?',
       );
       updated = original.replaceAll(linePattern, '');
     }

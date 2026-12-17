@@ -299,6 +299,8 @@ class ReviewCommand {
       final rel = full.substring(baseNormalized.length + 1);
       if (rel.startsWith('lib/core/') ||
           rel.startsWith('lib/app/') ||
+          rel.startsWith('lib/features/auth/') ||
+          rel.startsWith('lib/features/users/') ||
           rel.startsWith('lib/features/demo/') ||
           rel.startsWith('lib/features/settings/')) {
         continue;

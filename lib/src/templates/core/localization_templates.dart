@@ -224,7 +224,7 @@ class Language extends Translations {
         '${langCode}_$country': {
           'welcome': 'Welcome',
           'login_title': 'Login',
-          'login_hint': 'Use your demo credentials to continue.',
+          'login_hint': 'Use your credentials to continue.',
           'email': 'Email',
           'password': 'Password',
           'login': 'Login',
@@ -257,7 +257,7 @@ class Language extends Translations {
 {
   "welcome": "Welcome",
   "login_title": "Login",
-  "login_hint": "Use your demo credentials to continue.",
+  "login_hint": "Use your credentials to continue.",
   "email": "Email",
   "password": "Password",
   "login": "Login",
@@ -280,7 +280,7 @@ class Language extends Translations {
 {
   "welcome": "স্বাগতম",
   "login_title": "লগইন",
-  "login_hint": "ডেমো ক্রেডেনশিয়াল দিয়ে চালিয়ে যান।",
+  "login_hint": "চালিয়ে যেতে আপনার অ্যাকাউন্ট তথ্য দিন।",
   "email": "ইমেইল",
   "password": "পাসওয়ার্ড",
   "login": "লগইন",
@@ -308,7 +308,7 @@ class Language extends Translations {
         'en_US': {
           'welcome': 'Welcome',
           'login_title': 'Login',
-          'login_hint': 'Use your demo credentials to continue.',
+          'login_hint': 'Use your credentials to continue.',
           'email': 'Email',
           'password': 'Password',
           'login': 'Login',
@@ -329,7 +329,7 @@ class Language extends Translations {
         'bn_BD': {
           'welcome': 'স্বাগতম',
           'login_title': 'লগইন',
-          'login_hint': 'ডেমো ক্রেডেনশিয়াল দিয়ে চালিয়ে যান।',
+          'login_hint': 'চালিয়ে যেতে আপনার অ্যাকাউন্ট তথ্য দিন।',
           'email': 'ইমেইল',
           'password': 'পাসওয়ার্ড',
           'login': 'লগইন',

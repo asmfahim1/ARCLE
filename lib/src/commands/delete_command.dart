@@ -376,7 +376,7 @@ class DeleteCommand {
       return ExitCode.usage.code;
     }
 
-    if (snake == 'demo' || snake == 'settings') {
+    if (snake == 'auth' || snake == 'demo' || snake == 'settings') {
       final msg = 'Cannot delete built-in core module "$snake".';
       if (jsonMode) {
         CliOptions.printJson(console, {'ok': false, 'error': msg});

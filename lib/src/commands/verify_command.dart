@@ -456,12 +456,15 @@ class VerifyCommand {
 
     final customFeatures = features.where((dir) {
       final name = dir.uri.pathSegments.where((s) => s.isNotEmpty).last;
-      return name != 'demo' && name != 'settings';
+      return name != 'auth' &&
+          name != 'users' &&
+          name != 'demo' &&
+          name != 'settings';
     }).toList();
 
     if (customFeatures.isEmpty) {
       ui.info(
-        'No custom feature modules found (skipped built-in demo/settings).',
+        'No custom feature modules found (skipped built-in auth/users/settings).',
       );
       return true;
     }
@@ -715,8 +718,11 @@ class VerifyCommand {
 
   String _expectedL10nKey(String feature) {
     switch (feature) {
+      case 'auth':
       case 'demo':
         return 'login_title';
+      case 'users':
+        return 'user_list';
       case 'settings':
         return 'settings';
       default:

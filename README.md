@@ -62,7 +62,7 @@ ARCLE removes repetitive setup work for scalable Flutter apps.
         <li><b>Security & Session:</b> Session management & token handling</li>
         <li><b>Localization:</b> Multi-language support</li>
         <li><b>Environments:</b> Environment configuration (local, staging, production)</li>
-        <li><b>Demo App:</b> <b>Working demo feature</b> with login & API integration</li>
+        <li><b>Auth &amp; Users Modules:</b> <b>Built-in auth &amp; sample users features</b> with login flow &amp; API integration (remove <code>users</code> anytime with <code>arcle delete feature users</code>)</li>
         <li><b>Documentation:</b> <b>Auto-generated documentation</b></li>
         <li><b>Quality Standard:</b> Production-ready code structure</li>
         <li><b>CLI Tools:</b> Build APKs from the CLI</li>
@@ -83,11 +83,11 @@ ARCLE removes repetitive setup work for scalable Flutter apps.
 
 - 🔐 **Unified Encrypted Persistence (`flutter_secure_storage` Everywhere)** — Removed `shared_preferences` and `PrefManager`; unified tokens, session state, route persistence, settings, and feature cache-aside data sources (`*_local_source.dart`) under `SecureStorageService` with startup cache hydration.
 - 🧩 **Pure Dart 3 `sealed class Result<T>` (No `dartz`) & Native `AppNavigator`** — Replaced `dartz` / `Either` with native Dart 3 `Success<T>` / `Failure<T>` supporting exhaustive switching and `.fold(...)`; added native-SDK `AppNavigator` with URI query/argument parsing, `AppRoutes.isProtected` route guard hooks, `NotFoundScreen`, and automatic `onSessionExpired` login redirection without extra router dependencies.
-- 🩺 **Clean Presentation & Crash Diagnostics** — Routed BLoC/GetX/Riverpod `SplashScreen` session checks strictly through `AuthBloc` / `AuthController` / `AuthNotifier` + `CheckAuthUseCase`, added zero-dependency `ErrorReporter` wired into `FlutterError.onError` / `PlatformDispatcher.instance.onError`, and added opt-in `ALLOW_RUNTIME_FONTS` flag for offline/CI runs.
+- 🩺 **Clean Presentation & Crash Diagnostics** — Routed BLoC/GetX/Riverpod `SplashScreen` session checks strictly through `AuthBloc` / `AuthController` / `AuthNotifier` + `CheckAuthUseCase` after a 2-second display duration (`displayDuration = Duration(seconds: 2)`), added zero-dependency `ErrorReporter` wired into `FlutterError.onError` / `PlatformDispatcher.instance.onError`, and added opt-in `ALLOW_RUNTIME_FONTS` flag for offline/CI runs.
 - 🧪 **Full Feature & Core Test Pyramid** — `arcle feature` now emits paired `mocktail` unit and widget tests (`model`, `remote_source`, `local_source`, `repository_impl`, `usecase`, `card`, BLoC/Controller/Notifier, and `screen`), while `arcle create` scaffolds core `api_client_test.dart`, `session_manager_test.dart`, and offline `test/flutter_test_config.dart`. `arcle review` excludes non-logic structural files (`entity`, `repository` interfaces, `event`, `state`, `di`, `route_handler`) from false missing-test warnings.
 - 🔒 **Production Env, Auth Refresh, Retry & Android R8 Hardening** — `ProdEnv` now fails fast if `PROD_API_BASE_URL` is unset (no fallback to `jsonplaceholder.typicode.com`), non-secret `.env` templates omit `*_API_KEY` placeholders, `SessionManager` uses `flutter_secure_storage` and exposes an `onSessionExpired` stream, `DioClient` and `ApiHttpClient` support single-flight 401 refresh + idempotent backoff/jitter retries + optional TLS certificate pinning, and Android scaffolds enable `isMinifyEnabled = true`, `isShrinkResources = true`, and `android:allowBackup="false"`.
 - 🤖 **CLI Automation Flags & Manifest-Tracked Core Upgrades** — Added `--json`, `--quiet`, `--dry-run`, opt-in `--native-flavors` (Android `productFlavors` `stag`/`prod` + auto `--flavor` detection in `arcle build`), and `.arcle/manifest.json` tracking with `arcle upgrade --upgrade-core` to safely update unmodified `lib/core` files.
-- 🗑️ **Reversible Feature Scaffolding (`arcle delete feature <name>`)** — Cleanly removes generated feature source and test folders and prunes wired routes, BLoC/Riverpod DI entries, endpoints, and localization keys (with `--dry-run` preview and `--force`).
+- 🗑️ **Modular `auth` + `users` Split & Reversible Features (`arcle delete feature <name>`)** — Separated built-in `lib/features/auth/` (`SplashScreen`, `LoginScreen`, `AuthRepository`) from the sample `lib/features/users/` directory (`UsersListScreen`, `UsersRepository`) with `AppRoutes.authenticatedRoute` fallback, and cleanly removes generated or sample feature source/test folders, routes, BLoC/Riverpod DI entries, endpoints, and localization keys (with `--dry-run` preview and `--force`).
 - 📱 **iOS IPA Builds & AAB/ZIP64 16 KB Checks** — Added `arcle build ipa` (macOS + `--export-options-plist`) alongside `apk` and `appbundle` without mutating `pubspec.yaml` or `env_factory.dart` (unless `--persist-version` is set), upgraded `arcle verify --check-16kb` to inspect `.aab` (`--artifact`) and handle ZIP64 headers via bounded `RandomAccessFile` reads, and fixed `arcle gen-doc --format word` to export valid binary OOXML `.docx` archives.
 - ⚡ **Riverpod 3, BLoC & GetX Stabilization** — Migrated Riverpod features to `Notifier` / `NotifierProvider`, fixed `providers.dart` export directive ordering, nullable `copyWith` clearing, automatic post-generation `dart format`, and `curly_braces_in_flow_control_structures` lints, achieving 0 analyzer issues across all `{bloc, getx, riverpod}` × `{dio, http}` combinations.
 
@@ -395,10 +395,11 @@ my_awesome_app/
 │   │   ├── utils/                      # Constants, dialogs, helpers
 │   │   └── common_widgets/             # Reusable UI widgets (CommonRetryWidget, etc.)
 │   └── features/
-│       ├── demo/                       # Demo feature (included!)
+│       ├── auth/                       # Core auth feature (splash, login, session)
 │       │   ├── data/
 │       │   ├── domain/
 │       │   └── presentation/
+│       ├── users/                      # Sample users feature (removable via delete feature users)
 │       └── settings/                   # Settings feature (included!)
 ├── assets/
 │   ├── images/

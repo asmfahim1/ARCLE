@@ -1,6 +1,6 @@
 # ARCLE CLI v3.2.0 - Production Readiness Report
 
-**Release Date:** December 15, 2026  
+**Release Date:** December 17, 2026  
 **Status:** ✅ **PRODUCTION READY**
 
 ---
@@ -11,8 +11,8 @@
 - ✅ **Dart Analysis**: `dart analyze` clean across the full repository (0 errors, 0 warnings)
 - ✅ **Dart Format**: `dart format` clean across all Dart sources and tests (0 changes needed)
 - ✅ **Dart Doc**: `dart doc --validate-links` passes with 0 errors
-- ✅ **Test Suite**: 251 unit & command tests across 36 test files, all passing
-- ✅ **Code Organization**: 90 Dart files under `lib/` structured across commands, generators, templates, UI, and utilities
+- ✅ **Test Suite**: 252 unit & command tests across 36 test files, all passing
+- ✅ **Code Organization**: 95 Dart files under `lib/` structured across commands, generators, templates, UI, and utilities
 
 ### Documentation
 - ✅ **README.md**: Comprehensive guide updated for v3.2.0 commands, global automation flags, and architecture
@@ -23,7 +23,7 @@
 
 ### Functionality & Architecture
 - ✅ **Project & Feature Lifecycle**: Full `create`, `init`, `feature`, `delete feature`, `delete locale`, and `upgrade --upgrade-core`
-- ✅ **State Management Parity**: BLoC (`GetIt` + `Injectable` + auto `build_runner`), GetX, and Riverpod 3 (`Notifier`)
+- ✅ **State Management & Built-in Modules**: Separated `auth` (with `SplashScreen` + login), removable `users` (`arcle delete feature users`), and `settings` modules across BLoC (`GetIt` + `Injectable` + auto `build_runner`), GetX, and Riverpod 3 (`Notifier`)
 - ✅ **Networking & Security**: Dual `DioClient` / `ApiHttpClient` with single-flight 401 refresh, retries, TLS pinning, `flutter_secure_storage` everywhere, Dart 3 `sealed class Result<T>`, native `AppNavigator`, compile-time `.env` defines, R8 shrinking, and 64-bit 16 KB ELF + ZIP64 verification
 - ✅ **CLI Automation**: Consistent `--json`, `--quiet`, `--dry-run`, `--no-interactive`, `--version`, and structured error exit codes
 - ✅ **AI & Quality Gates**: `.ai/` context workflows (`configure-ai`, `ai`, `agent`), `review`, `verify`, `doctor`, and `ci`

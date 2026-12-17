@@ -14,8 +14,9 @@ import '../../templates/core/services_templates.dart';
 import '../../templates/core/theme_templates.dart';
 import '../../templates/core/utils_templates.dart';
 import '../../templates/core/widgets_templates.dart';
-import '../../templates/features/demo_templates.dart';
+import '../../templates/features/auth_templates.dart';
 import '../../templates/features/settings_templates.dart';
+import '../../templates/features/users_templates.dart';
 import '../../templates/tests_templates.dart';
 
 Map<String, String> buildCommonProjectFiles(
@@ -124,7 +125,8 @@ Map<String, String> buildCommonProjectFiles(
   };
 
   files.addAll(SettingsTemplates.files(state));
-  files.addAll(DemoTemplates.files(state, network));
+  files.addAll(AuthTemplates.files(state, network));
+  files.addAll(UsersTemplates.files(state, network));
   files['test/features/settings/settings_screen_test.dart'] =
       TestsTemplates.settingsScreenTest(state);
 

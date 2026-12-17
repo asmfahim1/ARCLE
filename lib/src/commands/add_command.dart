@@ -430,7 +430,7 @@ class AddCommand {
       "        '${langCode}_$country': {",
       "          'welcome': 'Welcome',",
       "          'login_title': 'Login',",
-      "          'login_hint': 'Use your demo credentials to continue.',",
+      "          'login_hint': 'Use your credentials to continue.',",
       "          'email': 'Email',",
       "          'password': 'Password',",
       "          'login': 'Login',",

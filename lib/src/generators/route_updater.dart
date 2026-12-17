@@ -155,7 +155,13 @@ class RouteUpdater {
       final linePattern = RegExp(
         '[ \\t]*static const ${RegExp.escape(routeName)}\\s*=[^;]+;[ \\t]*\\r?\\n?',
       );
-      final updated = original.replaceAll(linePattern, '');
+      var updated = original.replaceAll(linePattern, '');
+      updated = updated.replaceAllMapped(
+        RegExp(
+          'static String authenticatedRoute = ${RegExp.escape(routeName)};',
+        ),
+        (_) => 'static String authenticatedRoute = settings;',
+      );
       if (updated != original) {
         routesFile.writeAsStringSync(updated);
         stdout('Updated: lib/core/route_handler/app_routes.dart');
@@ -177,12 +183,12 @@ class RouteUpdater {
         updated = DartImportNormalizer.removeBalancedCall(
           updated,
           RegExp(
-            'GetPage\\(\\s*name:\\s*AppRoutes\\.${RegExp.escape(routeName)}\\b',
+            'GetPage(?:<[^>]+>)?\\(\\s*name:\\s*AppRoutes\\.${RegExp.escape(routeName)}\\b',
           ),
         );
       } else {
         final casePattern = RegExp(
-          '[ \\t]*case AppRoutes\\.${RegExp.escape(routeName)}:[ \\t]*\\r?\\n[ \\t]*return MaterialPageRoute\\([\\s\\S]*?\\);[ \\t]*\\r?\\n?',
+          '[ \\t]*case AppRoutes\\.${RegExp.escape(routeName)}:[ \\t]*\\r?\\n\\s*return\\s+MaterialPageRoute(?:<[^>]+>)?\\([\\s\\S]*?\\);[ \\t]*\\r?\\n?',
         );
         updated = updated.replaceAll(casePattern, '');
       }

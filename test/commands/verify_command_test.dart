@@ -117,25 +117,26 @@ void main() {
     });
 
     test(
-      '--check-features and --check-l10n handle built-in demo/settings cleanly',
+      '--check-features and --check-l10n handle auth/users/settings and legacy demo cleanly',
       () async {
         final tempDir = Directory.systemTemp.createTempSync('arcle_verify_fn_');
         try {
           File(
             '${tempDir.path}${Platform.pathSeparator}arcle.yaml',
           ).writeAsStringSync('state: riverpod\n');
-          Directory(
-            '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}features${Platform.pathSeparator}demo',
-          ).createSync(recursive: true);
-          Directory(
-            '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}features${Platform.pathSeparator}settings',
-          ).createSync(recursive: true);
+          for (final builtin in const ['auth', 'users', 'demo', 'settings']) {
+            Directory(
+              '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}features${Platform.pathSeparator}$builtin',
+            ).createSync(recursive: true);
+          }
           Directory(
             '${tempDir.path}${Platform.pathSeparator}assets${Platform.pathSeparator}langs',
           ).createSync(recursive: true);
           File(
             '${tempDir.path}${Platform.pathSeparator}assets${Platform.pathSeparator}langs${Platform.pathSeparator}en.json',
-          ).writeAsStringSync('{"login_title":"Login","settings":"Settings"}');
+          ).writeAsStringSync(
+            '{"login_title":"Login","user_list":"User List","settings":"Settings"}',
+          );
 
           final runner = _FakeProcessRunner();
           final cmd = VerifyCommand.parser().parse([

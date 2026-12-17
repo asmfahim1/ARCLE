@@ -287,6 +287,36 @@ dependencies {
             )['lib/features/orders/data/repository/orders_repository_impl.dart'],
             contains('_extractRawList'),
           );
+          expect(
+            common.keys.any((k) => k.startsWith('lib/features/demo/')),
+            isFalse,
+          );
+          expect(
+            common.containsKey(
+              'lib/features/auth/presentation/pages/splash_screen.dart',
+            ),
+            isTrue,
+          );
+          final splash =
+              common['lib/features/auth/presentation/pages/splash_screen.dart']!;
+          expect(splash, contains('Duration(seconds: 2)'));
+          expect(splash, contains('_splashTimer?.cancel()'));
+          expect(splash, isNot(contains('AnimationController')));
+          expect(
+            common.containsKey(
+              'lib/features/users/presentation/pages/user_list_screen.dart',
+            ),
+            isTrue,
+          );
+          for (final entry in common.entries) {
+            if (entry.key.startsWith('lib/features/auth/')) {
+              expect(entry.value, isNot(contains('features/users/')));
+            }
+          }
+          expect(
+            common['lib/core/route_handler/app_navigator.dart'],
+            isNot(contains('AppRoutes.users')),
+          );
         }
       },
     );

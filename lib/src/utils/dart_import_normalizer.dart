@@ -161,7 +161,7 @@ class DartImportNormalizer {
 
     final escapedClass = RegExp.escape(className);
     final classAlternation =
-        '$escapedClass(?:LocalSource|RemoteSource|RepositoryImpl|Repository|UseCase|Bloc)';
+        '(?:Get)?$escapedClass(?:LocalSource|RemoteSource|RemoteDataSource|RepositoryImpl|Repository|UseCase|Bloc)';
     final targets = <String>[
       for (final alias in aliases) '${RegExp.escape(alias)}\\.',
       '\\b$classAlternation\\b',

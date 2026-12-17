@@ -1,5 +1,25 @@
 # Project History
 
+## 2026-12-17 11:38 +06:00 — [Feature] Add 2-Second Splash Display Duration Across All State Templates
+- Agent: gemini
+- Start: 2026-12-17T11:30:24+06:00
+- End: 2026-12-17T11:38:13+06:00
+- Elapsed: 7 minutes 49 seconds (wall-clock)
+- Result: Added a cancellable 2-second splash display duration (`displayDuration = const Duration(seconds: 2)`, using `dart:async` `Timer` cancelled in `dispose()` with no `AnimationController` or animation) across BLoC, GetX, and Riverpod `SplashScreen` templates (`auth_bloc_templates.dart`, `auth_getx_templates.dart`, `auth_riverpod_templates.dart`). Updated scaffolded `test/widget_test.dart` (`TestsTemplates.widgetTest`) to verify `SplashScreen` remains visible during the hold and cleanly unmounts before test completion, added assertions in `project_scaffold_templates_test.dart`, and updated `README.md` / `CHANGELOG.md`.
+- Reusable finding: Flutter widget tests fail with pending-timer assertions if a `Timer` scheduled inside `SplashScreen` remains active at test teardown; cancelling `_splashTimer` in `dispose()` and unmounting (`pumpWidget(const SizedBox.shrink())`) or advancing past 2 seconds avoids false failures, and custom Flutter tests in generated packages must import app files via `package:<pkg>/...` rather than `../lib/...` to avoid duplicate library URI type mismatches.
+- Verification: PASS `dart format --output=none --set-exit-if-changed lib test bin example/example.dart` (133 files, 0 changed); PASS `dart analyze lib test bin example/example.dart` (0 issues); PASS `dart test` (252/252 passed); PASS live 3-state Flutter verification (`app_bloc` Dio, `app_getx` Http, `app_riv` Dio: `flutter analyze=0`, built-in `flutter test` `+7`/`+6`/`+7`, plus 2-second splash hold/navigation check asserting `SplashScreen` stays rendered at 1.9s and transitions to `LoginScreen` at 2.1s: all 3 passed); followed by post-doc-edit format, analyze, dartdoc, test, and pub dry-run checks.
+- Token usage: Not available
+
+## 2026-12-17 11:09 +06:00 — [Refactor & Release] Separate Auth and Removable Users Features + Publish Preparation (3.2.0)
+- Agent: gemini
+- Start: 2026-12-17T10:57:32+06:00
+- End: 2026-12-17T11:09:48+06:00
+- Elapsed: 12 minutes 16 seconds (wall-clock)
+- Result: Separated the built-in `demo` feature into dedicated `lib/features/auth/` (`AuthTemplates`, preserving existing `SplashScreen` functionality across BLoC/GetX/Riverpod, `LoginScreen`, `AuthRepository`, `LoginUseCase`, `LogoutUseCase`, `CheckAuthUseCase`, `AuthBinding` with `fenix: true`, and `auth_providers.dart`) and standalone `lib/features/users/` (`UsersTemplates`, `UsersListScreen`, `UsersRepository`, `GetUsersUseCase`, `UsersBinding`, and `users_providers.dart`), removing superseded `demo` template files (`demo_templates.dart`, `demo/`). Added `AppRoutes.authenticatedRoute` (defaulting to `users`, updated automatically to `settings` when `RouteUpdater.removeFeatureRoute` deletes `users`) and kept `AppNavigator` free of `AppRoutes.users`/`authenticatedRoute` references so `--upgrade-core` upgrades and `arcle delete feature users` compile cleanly. Updated `RouteUpdater` to match typed `MaterialPageRoute<...>` and `GetPage<...>` entries, `DartImportNormalizer.removeBlocInjectionFeatureRegistrations` to match `UsersRemoteDataSource` and `GetUsersUseCase`, `EndpointInjector.remove` to strip typed `static const String usersList/usersDetail` lines, `DeleteCommand` (`auth`/`demo`/`settings` protected, `users` deletable), `VerifyCommand`/`ReviewCommand` (built-in exemptions & l10n keys for `auth`/`users`/`settings` + legacy `demo`), `TestsTemplates`, and CLI tests (`delete_command_test.dart`, `verify_command_test.dart`, `project_scaffold_templates_test.dart`). Re-ran GEMINI Rule 8 documentation updates (`README.md`, `CHANGELOG.md`, `PRODUCTION_READINESS_REPORT.md`, `example/README.md`).
+- Reusable finding: In `RouteUpdater.removeFeatureRoute`, matching `MaterialPageRoute(?:<[^>]+>)?\(` is required for `MaterialPageRoute<void>(...)` cases; keeping `AppNavigator` independent of optional sample route constants avoids breaking `arcle upgrade --upgrade-core` or `arcle delete feature users`.
+- Verification: PASS `dart format --output=none --set-exit-if-changed lib test bin example/example.dart` (133 files, 0 changed); PASS `dart analyze lib test bin example/example.dart` (0 issues); PASS `dart test` (252/252 passed); PASS live 3-state Flutter verification (`app_bloc` Dio, `app_getx` Http, `app_riv` Dio: all `create=0`, `flutter analyze=0`, `flutter test` `+7`/`+6`/`+7` passed, `arcle verify --check-features --check-l10n=0`, `arcle delete feature users=0` leaving `auth` intact and `flutter analyze=0` + post-delete `flutter test` `+6`/`+5`/`+6` passing) prior to final `EndpointInjector.remove` & documentation updates; followed by post-final-edit CLI format, analyze, dartdoc, test, and pub dry-run gate checks.
+- Token usage: Not available
+
 ## 2026-12-15 17:58 +06:00 — [Release] Version 3.2.0 Pre-release Documentation Gate & Publish Preparation
 - Agent: gemini
 - Start: 2026-12-15T17:54:23+06:00

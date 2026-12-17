@@ -33,7 +33,7 @@ class ApiEndpoints {
   static const String register = '/register';
   static const String logout = '/logout';
 
-  // Users endpoints (demo)
+  // Users endpoints
   static const String usersList = '/users';
   static const String usersDetail = '/users/{id}';
 

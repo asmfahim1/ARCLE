@@ -232,14 +232,17 @@ abstract class AppModule {
 // GENERATED CODE - Fallback stub until build_runner regenerates injection.config.dart.
 import 'package:get_it/get_it.dart';
 
-import '../../features/demo/data/repositories/demo_repository_impl.dart';
-import '../../features/demo/data/sources/demo_remote_data_source.dart';
-import '../../features/demo/domain/repositories/demo_repository.dart';
-import '../../features/demo/domain/usecases/check_auth_usecase.dart';
-import '../../features/demo/domain/usecases/get_users_usecase.dart';
-import '../../features/demo/domain/usecases/login_usecase.dart';
-import '../../features/demo/domain/usecases/logout_usecase.dart';
+import '../../features/auth/data/repositories/auth_repository_impl.dart';
+import '../../features/auth/data/sources/auth_remote_data_source.dart';
+import '../../features/auth/domain/repositories/auth_repository.dart';
+import '../../features/auth/domain/usecases/check_auth_usecase.dart';
+import '../../features/auth/domain/usecases/login_usecase.dart';
+import '../../features/auth/domain/usecases/logout_usecase.dart';
 import '../../features/settings/presentation/app_settings_cubit.dart';
+import '../../features/users/data/repositories/users_repository_impl.dart';
+import '../../features/users/data/sources/users_remote_data_source.dart';
+import '../../features/users/domain/repositories/users_repository.dart';
+import '../../features/users/domain/usecases/get_users_usecase.dart';
 import '../network/api_service.dart';
 $clientImport
 import '../services/error_reporter.dart';
@@ -270,24 +273,30 @@ extension GetItInjectableX on GetIt {
     registerLazySingleton<NotificationService>(
       () => NotificationService(module.notificationsPlugin),
     );
-    registerFactory<DemoRemoteDataSource>(
-      () => DemoRemoteDataSource(this<ApiService>()),
+    registerFactory<AuthRemoteDataSource>(
+      () => AuthRemoteDataSource(this<ApiService>()),
     );
-    registerLazySingleton<DemoRepository>(
-      () => DemoRepositoryImpl(
-        this<DemoRemoteDataSource>(),
+    registerLazySingleton<AuthRepository>(
+      () => AuthRepositoryImpl(
+        this<AuthRemoteDataSource>(),
         this<SessionManager>(),
       ),
     );
-    registerFactory<LoginUseCase>(() => LoginUseCase(this<DemoRepository>()));
+    registerFactory<LoginUseCase>(() => LoginUseCase(this<AuthRepository>()));
     registerFactory<LogoutUseCase>(
-      () => LogoutUseCase(this<DemoRepository>()),
-    );
-    registerFactory<GetUsersUseCase>(
-      () => GetUsersUseCase(this<DemoRepository>()),
+      () => LogoutUseCase(this<AuthRepository>()),
     );
     registerFactory<CheckAuthUseCase>(
-      () => CheckAuthUseCase(this<DemoRepository>()),
+      () => CheckAuthUseCase(this<AuthRepository>()),
+    );
+    registerFactory<UsersRemoteDataSource>(
+      () => UsersRemoteDataSource(this<ApiService>()),
+    );
+    registerLazySingleton<UsersRepository>(
+      () => UsersRepositoryImpl(this<UsersRemoteDataSource>()),
+    );
+    registerFactory<GetUsersUseCase>(
+      () => GetUsersUseCase(this<UsersRepository>()),
     );
     return this;
   }

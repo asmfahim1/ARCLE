@@ -230,22 +230,109 @@ void main() {
       );
     }
 
-    test('blocks deleting built-in demo or settings modules', () async {
-      final console = _BufferConsole();
-      final cmd = DeleteCommand.parser().parse([
-        'feature',
-        'demo',
-        '--force',
-        '--no-interactive',
-        '--json',
-      ]);
-      final code = await DeleteCommand(
-        console,
-        processRunner: _NoOpProcessRunner(),
-      ).run(cmd);
-      expect(code, ExitCode.usage.code);
-      expect(console.lines.single, contains('Cannot delete built-in'));
+    test('blocks deleting built-in auth, demo, or settings modules', () async {
+      for (final coreModule in const ['auth', 'demo', 'settings']) {
+        final console = _BufferConsole();
+        final cmd = DeleteCommand.parser().parse([
+          'feature',
+          coreModule,
+          '--force',
+          '--no-interactive',
+          '--json',
+        ]);
+        final code = await DeleteCommand(
+          console,
+          processRunner: _NoOpProcessRunner(),
+        ).run(cmd);
+        expect(code, ExitCode.usage.code);
+        expect(console.lines.single, contains('Cannot delete built-in'));
+      }
     });
+
+    test(
+      'delete feature users removes sample users feature across states and updates authenticatedRoute',
+      () async {
+        for (final state in StateManagement.values) {
+          final tempDir = Directory.systemTemp.createTempSync(
+            'arcle_del_users_${state.id}_',
+          );
+          try {
+            _seedProject(tempDir, state);
+            final usersDir = Directory(
+              '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}features${Platform.pathSeparator}users',
+            )..createSync(recursive: true);
+            File(
+              '${usersDir.path}${Platform.pathSeparator}users_marker.dart',
+            ).writeAsStringSync('// users');
+            Directory(
+              '${tempDir.path}${Platform.pathSeparator}test${Platform.pathSeparator}features${Platform.pathSeparator}users',
+            ).createSync(recursive: true);
+
+            if (state == StateManagement.bloc) {
+              File(
+                '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core${Platform.pathSeparator}di${Platform.pathSeparator}injection.config.dart',
+              ).writeAsStringSync(DiTemplates.blocInjectionConfig());
+            }
+
+            final console = _BufferConsole();
+            final cmd = DeleteCommand.parser().parse([
+              'feature',
+              'users',
+              '--path',
+              tempDir.path,
+              '--force',
+              '--no-interactive',
+              '--json',
+            ]);
+            final code = await DeleteCommand(
+              console,
+              processRunner: _NoOpProcessRunner(),
+            ).run(cmd);
+            expect(code, ExitCode.success.code);
+
+            final payload =
+                jsonDecode(console.lines.single) as Map<String, dynamic>;
+            expect(payload['ok'], isTrue);
+            expect(payload['deleted'], isTrue);
+            expect(payload['endpointsRemoved'], isTrue);
+            expect(usersDir.existsSync(), isFalse);
+
+            final endpoints = File(
+              '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core${Platform.pathSeparator}utils${Platform.pathSeparator}endpoints.dart',
+            ).readAsStringSync();
+            expect(endpoints, isNot(contains('usersList')));
+            expect(endpoints, contains('login'));
+
+            final routes = File(
+              '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core${Platform.pathSeparator}route_handler${Platform.pathSeparator}app_routes.dart',
+            ).readAsStringSync();
+            expect(routes, isNot(contains("users = '/users'")));
+            expect(
+              routes,
+              contains('static String authenticatedRoute = settings;'),
+            );
+
+            final router = File(
+              '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core${Platform.pathSeparator}route_handler${Platform.pathSeparator}app_router.dart',
+            ).readAsStringSync();
+            expect(router, isNot(contains('features/users/')));
+            expect(router, isNot(contains('UsersListScreen')));
+
+            if (state == StateManagement.bloc) {
+              final inj = File(
+                '${tempDir.path}${Platform.pathSeparator}lib${Platform.pathSeparator}core${Platform.pathSeparator}di${Platform.pathSeparator}injection.config.dart',
+              ).readAsStringSync();
+              expect(inj, isNot(contains('features/users/')));
+              expect(inj, isNot(contains('UsersRemoteDataSource')));
+              expect(inj, isNot(contains('GetUsersUseCase')));
+              expect(inj, contains('AuthRepository'));
+            }
+          } finally {
+            tempDir.deleteSync(recursive: true);
+          }
+        }
+      },
+    );
 
     test('requires --force when running non-interactively', () async {
       final tempDir = Directory.systemTemp.createTempSync('arcle_del_nf_');
@@ -290,7 +377,7 @@ import 'package:get_it/get_it.dart' as _i1;
 import 'package:injectable/injectable.dart' as _i2;
 import 'package:test_app/features/orders/data/source/orders_local_source.dart' as _i3;
 import 'package:test_app/features/orders/domain/repository/orders_repository.dart' as _i4;
-import 'package:test_app/features/demo/domain/usecases/login_usecase.dart' as _i5;
+import 'package:test_app/features/auth/domain/usecases/login_usecase.dart' as _i5;
 
 extension GetItInjectableX on _i1.GetIt {
   _i1.GetIt init() {

@@ -18,6 +18,7 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     switch (state) {
       case StateManagement.getx:
         return '''
+import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -27,16 +28,16 @@ import '../lib/core/network/result.dart';
 import '../lib/core/services/error_reporter.dart';
 import '../lib/core/services/secure_storage_service.dart';
 import '../lib/core/services/session_manager.dart';
-import '../lib/features/demo/domain/entities/user_entity.dart';
-import '../lib/features/demo/domain/repositories/demo_repository.dart';
-import '../lib/features/demo/domain/usecases/check_auth_usecase.dart';
-import '../lib/features/demo/domain/usecases/login_usecase.dart';
-import '../lib/features/demo/domain/usecases/logout_usecase.dart';
-import '../lib/features/demo/presentation/controller/auth_controller.dart';
+import '../lib/features/auth/domain/repositories/auth_repository.dart';
+import '../lib/features/auth/domain/usecases/check_auth_usecase.dart';
+import '../lib/features/auth/domain/usecases/login_usecase.dart';
+import '../lib/features/auth/domain/usecases/logout_usecase.dart';
+import '../lib/features/auth/presentation/controller/auth_controller.dart';
+import '../lib/features/auth/presentation/pages/splash_screen.dart';
 import '../lib/features/settings/presentation/app_settings_controller.dart';
 
 void main() {
-  testWidgets('App builds', (tester) async {
+  testWidgets('App builds and shows splash for 2 seconds', (tester) async {
     Get.testMode = true;
     FlutterSecureStorage.setMockInitialValues({});
     addTearDown(Get.reset);
@@ -50,7 +51,7 @@ void main() {
     Get.put(sessionManager, permanent: true);
     Get.put<ErrorReporter>(const DebugErrorReporter(), permanent: true);
     Get.put(AppSettingsController(), permanent: true);
-    final repo = _FakeDemoRepository();
+    final repo = _FakeAuthRepository();
     Get.put(
       AuthController(
         LoginUseCase(repo),
@@ -63,17 +64,19 @@ void main() {
     await tester.pumpWidget(const App());
     await tester.pump();
     expect(find.byType(App), findsOneWidget);
+    expect(find.byType(SplashScreen), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SplashScreen), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 }
 
-class _FakeDemoRepository implements DemoRepository {
+class _FakeAuthRepository implements AuthRepository {
   @override
   bool get hasActiveSession => false;
-
-  @override
-  Future<Result<List<UserEntity>>> getUsers() async {
-    return const Success(<UserEntity>[]);
-  }
 
   @override
   Future<Result<String>> login(String email, String password) async {
@@ -88,6 +91,7 @@ class _FakeDemoRepository implements DemoRepository {
 ''';
       case StateManagement.riverpod:
         return '''
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,12 +101,12 @@ import '../lib/core/di/providers.dart';
 import '../lib/core/network/result.dart';
 import '../lib/core/services/secure_storage_service.dart';
 import '../lib/core/services/session_manager.dart';
-import '../lib/features/demo/domain/entities/user_entity.dart';
-import '../lib/features/demo/domain/repositories/demo_repository.dart';
-import '../lib/features/demo/presentation/providers/demo_providers.dart';
+import '../lib/features/auth/domain/repositories/auth_repository.dart';
+import '../lib/features/auth/presentation/pages/splash_screen.dart';
+import '../lib/features/auth/presentation/providers/auth_providers.dart';
 
 void main() {
-  testWidgets('App builds', (tester) async {
+  testWidgets('App builds and shows splash for 2 seconds', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final storage = SecureStorageService();
     await storage.init();
@@ -114,24 +118,26 @@ void main() {
         overrides: [
           secureStorageProvider.overrideWithValue(storage),
           sessionManagerProvider.overrideWithValue(sessionManager),
-          demoRepositoryProvider.overrideWithValue(_FakeDemoRepository()),
+          authRepositoryProvider.overrideWithValue(_FakeAuthRepository()),
         ],
         child: const App(),
       ),
     );
     await tester.pump();
     expect(find.byType(App), findsOneWidget);
+    expect(find.byType(SplashScreen), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SplashScreen), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 }
 
-class _FakeDemoRepository implements DemoRepository {
+class _FakeAuthRepository implements AuthRepository {
   @override
   bool get hasActiveSession => false;
-
-  @override
-  Future<Result<List<UserEntity>>> getUsers() async {
-    return const Success(<UserEntity>[]);
-  }
 
   @override
   Future<Result<String>> login(String email, String password) async {
@@ -146,6 +152,7 @@ class _FakeDemoRepository implements DemoRepository {
 ''';
       default:
         return '''
+import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -155,22 +162,21 @@ import '../lib/core/network/result.dart';
 import '../lib/core/services/error_reporter.dart';
 import '../lib/core/services/secure_storage_service.dart';
 import '../lib/core/services/session_manager.dart';
-import '../lib/features/demo/domain/entities/user_entity.dart';
-import '../lib/features/demo/domain/repositories/demo_repository.dart';
-import '../lib/features/demo/domain/usecases/check_auth_usecase.dart';
-import '../lib/features/demo/domain/usecases/get_users_usecase.dart';
-import '../lib/features/demo/domain/usecases/login_usecase.dart';
-import '../lib/features/demo/domain/usecases/logout_usecase.dart';
+import '../lib/features/auth/domain/repositories/auth_repository.dart';
+import '../lib/features/auth/domain/usecases/check_auth_usecase.dart';
+import '../lib/features/auth/domain/usecases/login_usecase.dart';
+import '../lib/features/auth/domain/usecases/logout_usecase.dart';
+import '../lib/features/auth/presentation/pages/splash_screen.dart';
 import '../lib/features/settings/presentation/app_settings_cubit.dart';
 
 void main() {
-  testWidgets('App builds', (tester) async {
+  testWidgets('App builds and shows splash for 2 seconds', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final storage = SecureStorageService();
     await storage.init();
     final sessionManager = SessionManager(storage);
     addTearDown(sessionManager.dispose);
-    final repo = _FakeDemoRepository();
+    final repo = _FakeAuthRepository();
 
     await getIt.reset();
     getIt
@@ -180,23 +186,24 @@ void main() {
       ..registerSingleton<AppSettingsCubit>(AppSettingsCubit(storage))
       ..registerLazySingleton<LoginUseCase>(() => LoginUseCase(repo))
       ..registerLazySingleton<LogoutUseCase>(() => LogoutUseCase(repo))
-      ..registerLazySingleton<GetUsersUseCase>(() => GetUsersUseCase(repo))
       ..registerLazySingleton<CheckAuthUseCase>(() => CheckAuthUseCase(repo));
 
     await tester.pumpWidget(const App());
     await tester.pump();
     expect(find.byType(App), findsOneWidget);
+    expect(find.byType(SplashScreen), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SplashScreen), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 }
 
-class _FakeDemoRepository implements DemoRepository {
+class _FakeAuthRepository implements AuthRepository {
   @override
   bool get hasActiveSession => false;
-
-  @override
-  Future<Result<List<UserEntity>>> getUsers() async {
-    return const Success(<UserEntity>[]);
-  }
 
   @override
   Future<Result<String>> login(String email, String password) async {
@@ -233,17 +240,16 @@ import '../../../lib/core/common_widgets/common_button.dart';
 import '../../../lib/core/common_widgets/common_text_field.dart';
 import '../../../lib/core/localization/app_strings.dart';
 import '../../../lib/core/network/result.dart';
-import '../../../lib/features/demo/domain/entities/user_entity.dart';
-import '../../../lib/features/demo/domain/repositories/demo_repository.dart';
-import '../../../lib/features/demo/domain/usecases/check_auth_usecase.dart';
-import '../../../lib/features/demo/domain/usecases/login_usecase.dart';
-import '../../../lib/features/demo/domain/usecases/logout_usecase.dart';
-import '../../../lib/features/demo/presentation/bloc/auth_bloc.dart';
-import '../../../lib/features/demo/presentation/pages/login_screen.dart';
+import '../../../lib/features/auth/domain/repositories/auth_repository.dart';
+import '../../../lib/features/auth/domain/usecases/check_auth_usecase.dart';
+import '../../../lib/features/auth/domain/usecases/login_usecase.dart';
+import '../../../lib/features/auth/domain/usecases/logout_usecase.dart';
+import '../../../lib/features/auth/presentation/bloc/auth_bloc.dart';
+import '../../../lib/features/auth/presentation/pages/login_screen.dart';
 
 void main() {
   testWidgets('Login screen renders', (tester) async {
-    final repo = _FakeDemoRepository();
+    final repo = _FakeAuthRepository();
     await tester.pumpWidget(
       BlocProvider<AuthBloc>(
         create: (_) => AuthBloc(
@@ -270,14 +276,9 @@ void main() {
   });
 }
 
-class _FakeDemoRepository implements DemoRepository {
+class _FakeAuthRepository implements AuthRepository {
   @override
   bool get hasActiveSession => false;
-
-  @override
-  Future<Result<List<UserEntity>>> getUsers() async {
-    return const Success(<UserEntity>[]);
-  }
 
   @override
   Future<Result<String>> login(String email, String password) async {
@@ -302,13 +303,12 @@ import '../../../lib/core/common_widgets/common_text_field.dart';
 import '../../../lib/core/localization/getx_localization.dart';
 import '../../../lib/core/network/result.dart';
 import '../../../lib/core/services/secure_storage_service.dart';
-import '../../../lib/features/demo/domain/entities/user_entity.dart';
-import '../../../lib/features/demo/domain/repositories/demo_repository.dart';
-import '../../../lib/features/demo/domain/usecases/check_auth_usecase.dart';
-import '../../../lib/features/demo/domain/usecases/login_usecase.dart';
-import '../../../lib/features/demo/domain/usecases/logout_usecase.dart';
-import '../../../lib/features/demo/presentation/controller/auth_controller.dart';
-import '../../../lib/features/demo/presentation/pages/login_screen.dart';
+import '../../../lib/features/auth/domain/repositories/auth_repository.dart';
+import '../../../lib/features/auth/domain/usecases/check_auth_usecase.dart';
+import '../../../lib/features/auth/domain/usecases/login_usecase.dart';
+import '../../../lib/features/auth/domain/usecases/logout_usecase.dart';
+import '../../../lib/features/auth/presentation/controller/auth_controller.dart';
+import '../../../lib/features/auth/presentation/pages/login_screen.dart';
 import '../../../lib/features/settings/presentation/app_settings_controller.dart';
 
 void main() {
@@ -318,7 +318,7 @@ void main() {
     final storage = SecureStorageService();
     await storage.init();
     Get.put(storage, permanent: true);
-    final repo = _FakeDemoRepository();
+    final repo = _FakeAuthRepository();
     Get.put(AppSettingsController(), permanent: true);
     Get.put(
       AuthController(
@@ -348,14 +348,9 @@ void main() {
   });
 }
 
-class _FakeDemoRepository implements DemoRepository {
+class _FakeAuthRepository implements AuthRepository {
   @override
   bool get hasActiveSession => false;
-
-  @override
-  Future<Result<List<UserEntity>>> getUsers() async {
-    return const Success(<UserEntity>[]);
-  }
 
   @override
   Future<Result<String>> login(String email, String password) async {
@@ -379,18 +374,17 @@ import '../../../lib/core/common_widgets/common_button.dart';
 import '../../../lib/core/common_widgets/common_text_field.dart';
 import '../../../lib/core/localization/app_strings.dart';
 import '../../../lib/core/network/result.dart';
-import '../../../lib/features/demo/domain/entities/user_entity.dart';
-import '../../../lib/features/demo/domain/repositories/demo_repository.dart';
-import '../../../lib/features/demo/presentation/providers/demo_providers.dart';
-import '../../../lib/features/demo/presentation/pages/login_screen.dart';
+import '../../../lib/features/auth/domain/repositories/auth_repository.dart';
+import '../../../lib/features/auth/presentation/providers/auth_providers.dart';
+import '../../../lib/features/auth/presentation/pages/login_screen.dart';
 
 void main() {
   testWidgets('Login screen renders', (tester) async {
-    final repo = _FakeDemoRepository();
+    final repo = _FakeAuthRepository();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          demoRepositoryProvider.overrideWithValue(repo),
+          authRepositoryProvider.overrideWithValue(repo),
         ],
         child: const MaterialApp(
           home: LoginScreen(),
@@ -411,14 +405,9 @@ void main() {
   });
 }
 
-class _FakeDemoRepository implements DemoRepository {
+class _FakeAuthRepository implements AuthRepository {
   @override
   bool get hasActiveSession => false;
-
-  @override
-  Future<Result<List<UserEntity>>> getUsers() async {
-    return const Success(<UserEntity>[]);
-  }
 
   @override
   Future<Result<String>> login(String email, String password) async {
@@ -435,7 +424,7 @@ class _FakeDemoRepository implements DemoRepository {
   static String userModelTest() => '''
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../../lib/features/demo/data/models/user_model.dart';
+import '../../../lib/features/users/data/models/user_model.dart';
 
 void main() {
   test('UserModel.fromJson parses values', () {

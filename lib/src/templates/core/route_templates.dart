@@ -13,6 +13,7 @@ class AppRoutes {
   static const settings = '/settings';
   static const notFound = '/not-found';
   static String initialRoute = splash;
+  static String authenticatedRoute = users;
   // arcle:feature_routes
 
   /// Routes that do not require an authenticated session.
@@ -221,9 +222,6 @@ class AppNavigator {
   static Future<void> toLogin({BuildContext? context, Object? arguments}) =>
       replaceAll<void>(AppRoutes.login, context: context, arguments: arguments);
 
-  static Future<void> toUsers({BuildContext? context}) =>
-      replaceAll<void>(AppRoutes.users, context: context);
-
   static Future<void> toSettings({BuildContext? context}) =>
       push<void>(AppRoutes.settings, context: context);
 }
@@ -353,9 +351,6 @@ class AppNavigator {
   static Future<void> toLogin({BuildContext? context, Object? arguments}) =>
       replaceAll<void>(AppRoutes.login, context: context, arguments: arguments);
 
-  static Future<void> toUsers({BuildContext? context}) =>
-      replaceAll<void>(AppRoutes.users, context: context);
-
   static Future<void> toSettings({BuildContext? context}) =>
       push<void>(AppRoutes.settings, context: context);
 }
@@ -372,10 +367,10 @@ class AppNavigator {
   static String _defaultRouter() => '''
 import 'package:flutter/material.dart';
 
-import '../../features/demo/presentation/pages/splash_screen.dart';
-import '../../features/demo/presentation/pages/login_screen.dart';
+import '../../features/auth/presentation/pages/splash_screen.dart';
+import '../../features/auth/presentation/pages/login_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
-import '../../features/demo/presentation/pages/user_list_screen.dart';
+import '../../features/users/presentation/pages/user_list_screen.dart';
 import 'app_navigator.dart';
 import 'app_routes.dart';
 // arcle:feature_imports
@@ -470,11 +465,12 @@ class NotFoundScreen extends StatelessWidget {
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-import '../../features/demo/presentation/bindings/demo_binding.dart';
-import '../../features/demo/presentation/pages/splash_screen.dart';
-import '../../features/demo/presentation/pages/login_screen.dart';
+import '../../features/auth/presentation/bindings/auth_binding.dart';
+import '../../features/auth/presentation/pages/splash_screen.dart';
+import '../../features/auth/presentation/pages/login_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
-import '../../features/demo/presentation/pages/user_list_screen.dart';
+import '../../features/users/presentation/bindings/users_binding.dart';
+import '../../features/users/presentation/pages/user_list_screen.dart';
 import 'app_navigator.dart';
 import 'app_routes.dart';
 // arcle:feature_imports
@@ -505,17 +501,17 @@ class AppRouter {
     GetPage(
       name: AppRoutes.splash,
       page: () => const SplashScreen(),
-      binding: DemoBinding(),
+      binding: AuthBinding(),
     ),
     GetPage(
       name: AppRoutes.login,
       page: () => const LoginScreen(),
-      binding: DemoBinding(),
+      binding: AuthBinding(),
     ),
     GetPage(
       name: AppRoutes.users,
       page: () => const UsersListScreen(),
-      binding: DemoBinding(),
+      binding: UsersBinding(),
       middlewares: [guardMiddleware],
     ),
     GetPage(

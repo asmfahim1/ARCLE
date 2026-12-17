@@ -124,7 +124,7 @@ arcle verify --full                # run all of the above at once
 
 # Pre-commit review, feature removal & core upgrade
 arcle review
-arcle delete feature payments      # rolls back feature, tests, routes, DI, endpoints & l10n
+arcle delete feature users       # removes sample users feature, tests, routes, DI, endpoints & l10n
 arcle upgrade --upgrade-core       # updates unmodified manifest-tracked lib/core files
 ```
 
@@ -179,6 +179,9 @@ my_app/
 │   │   ├── env/                   # Environment configs (Prod, Stag, Local)
 │   │   └── utils/                 # Constants, colors, validators, etc.
 │   └── features/
+│       ├── auth/                  # Core auth module (splash, login, session)
+│       ├── users/                 # Sample users directory (removable via delete feature users)
+│       ├── settings/              # Theme & language settings
 │       └── feature_name/
 │           ├── data/
 │           ├── domain/
